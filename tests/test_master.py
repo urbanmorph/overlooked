@@ -1432,6 +1432,20 @@ def test_english_names_from_inaturalist_by_latin_name(inputs, tmp_path, monkeypa
     assert english(("Birds",))["G1"] == "Hus Snake"            # the specialist checklist before iNaturalist's
 
 
+def test_the_photo_file_names_a_species_as_the_name_files_do(inputs, tmp_path, monkeypatch):
+    """The species page and get_species take the photo file's English name first: it is the english table's, not the
+    pictures table's own ("Black-headed snake" stayed on the page on 29 Nov 2026 after the name files changed)."""
+    monkeypatch.setattr(master, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(master, "english_names", lambda rows: {k: f"Told apart {k}" for k, _, en, _ in rows if en})
+    con = duckdb.connect()
+    iucn_table(con)
+    out = tmp_path / "o"
+    master.build(con, inputs["paths"], out, {"period": "2026-10-26", "snapshot": "s", "built": "x"},
+                 inputs["districts"], inputs["inputs"], cache={}, http=FakeGbif())
+    pic = json.loads((out / "pic" / f"{master.shard_of('K1')}.json").read_text())
+    assert pic["K1"][-1] == "Told apart K1"
+
+
 def test_only_animal_names_are_told_apart():
     """Plant names on the list are often crops (Garlic, Potato, Olive), whose plain name is the usual one: only the
     animal groups take a longer name to tell a genus' species apart."""

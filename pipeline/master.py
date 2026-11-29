@@ -1401,10 +1401,11 @@ def family_files(con, out: Path):
 
 def pic_files(con, out: Path):
     """pic/<shard>.json for the species page: {key: [image url, its page, by, licence, source, English common name]}
-    from pipeline/pictures.py, for species with a page. A species with none is not in the file (the page asks for a
+    from pipeline/pictures.py (the name: table english, as the name files give it), for species with a page. A species with none is not in the file (the page asks for a
     photo)."""
     parts = {}
-    for key, *row in con.sql("""SELECT p.key, p.url, p.page, p."by", p.licence, p.source, p.common FROM pics p
+    for key, *row in con.sql("""SELECT p.key, p.url, p.page, p."by", p.licence, p.source, e.common FROM pics p
+                                LEFT JOIN english e USING (key)
                                 WHERE p.key IN (SELECT key FROM master WHERE key IS NOT NULL)""").fetchall():
         parts.setdefault(shard_of(key), {})[key] = row
     shard_files(out, "pic", parts)
@@ -1500,8 +1501,8 @@ def review_names(con, cache, out: Path, ebird=frozenset(), iucn_detail=None):
                                        JOIN soib s ON s.name = n.name WHERE m.key IS NOT NULL""").fetchall()}
     rows = con.sql('SELECT key, name, sources, states_observed, "group" FROM listed WHERE key IS NOT NULL').fetchall()
     iucn = dict(con.sql(f"SELECT name, in_india_list FROM '{iucn_detail}'").fetchall()) if iucn_detail else None
-    common = dict(con.sql("""SELECT l.name, any_value(p.common) FROM listed l JOIN pics p ON p.key = l.key
-                               WHERE p.common IS NOT NULL GROUP BY l.name""").fetchall())
+    common = dict(con.sql("""SELECT l.name, any_value(e.common) FROM listed l JOIN english e ON e.key = l.key
+                               WHERE e.common IS NOT NULL GROUP BY l.name""").fetchall())
     return name_review.review_file(rows, cache, out, names, soib | set(ebird), iucn, common)
 
 
@@ -2009,13 +2010,14 @@ def build(con, paths, out: Path, meta, districts_path, inputs, cache=None, s3=No
     if inputs.get("pictures"):
         con.sql(f"""CREATE OR REPLACE TABLE pics AS SELECT key, url, page, "by", licence, source, nullif(common, '') AS common
                      FROM '{inputs['pictures']}'""")   # read once: the photos and the English common names
-        pic_files(con, out)
     else:
         con.sql("""CREATE OR REPLACE TABLE pics (key VARCHAR, url VARCHAR, page VARCHAR, "by" VARCHAR, licence VARCHAR,
                    source VARCHAR, common VARCHAR)""")
         shutil.rmtree(out / "pic", ignore_errors=True)
         notes.append("The pictures table was not found: species pages show no photo.")
     english_table(con, inputs, notes)
+    if inputs.get("pictures"):
+        pic_files(con, out)
     if inputs.get("globi_edges"):
         web_files(con, inputs["globi_edges"], out)
     else:
