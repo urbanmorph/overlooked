@@ -1406,3 +1406,51 @@ def test_english_names_from_the_reptile_database_fill_only_reptiles_with_none(in
     e = english(("Birds",))
     assert e["G1"] == "Hus Snake"                              # no iNaturalist name: the Reptile Database's
     assert e["K1"] == "Common aus"                             # iNaturalist's stays
+
+
+def test_english_names_from_inaturalist_by_latin_name(inputs, tmp_path, monkeypatch):
+    """pipeline/inat_names.py: iNaturalist's name by the Latin name when the pictures table has none (it finds
+    iNaturalist only through Wikidata's link, which some species lack); after the Reptile Database's for its groups."""
+    monkeypatch.setattr(master, "CACHE", tmp_path / "cache")
+    con = duckdb.connect()
+    inat = write(con, """SELECT * FROM (VALUES ('Hus ius', ['hus bird', 'Other hus'], 'v1'), ('Aus bus', ['Other aus'], 'v1'))
+        t(name, names, version)""", tmp_path / "inat_english.parquet")
+    rdb = write(con, "SELECT * FROM (VALUES ('Hus ius', 'Hus Snake', '2026-06')) t(name, english, version)",
+                tmp_path / "reptiledb.parquet")
+
+    def english(groups):
+        monkeypatch.setattr(master, "REPTILE_GROUPS", groups)
+        con = duckdb.connect()
+        iucn_table(con)
+        master.build(con, inputs["paths"], tmp_path / "o", {"period": "2026-10-26", "snapshot": "s", "built": "x"},
+                     inputs["districts"], {**inputs["inputs"], "inat_names": inat, "reptiledb": rdb}, cache={}, http=FakeGbif())
+        return dict(con.sql("SELECT key, common FROM english").fetchall())
+
+    e = english(("Reptiles",))
+    assert e["G1"] == "Hus Bird"                               # iNaturalist's, capitalised as the pictures' are
+    assert e["K1"] == "Common aus"                             # the pictures table's stays
+    assert english(("Birds",))["G1"] == "Hus Snake"            # the specialist checklist before iNaturalist's
+
+
+def test_only_animal_names_are_told_apart():
+    """Plant names on the list are often crops (Garlic, Potato, Olive), whose plain name is the usual one: only the
+    animal groups take a longer name to tell a genus' species apart."""
+    assert master.ANIMAL_GROUPS[0] == "Birds" and master.ANIMAL_GROUPS[-1] == "Crabs, shrimps & kin"
+    assert not any(g.startswith(("Plants", "Mosses", "Lichens", "Fungi", "Algae", "Other")) for g in master.ANIMAL_GROUPS)
+
+
+def test_a_name_shared_in_its_genus_takes_the_species_own_longer_name():
+    """"Black-headed snake" names no one species beside "Cantor's black-headed snake" of the same genus: the species'
+    own longer name that ends with it ("Duméril's Black-headed Snake") when a source gives one. A name shared with
+    another genus, or with no longer name to take, stays."""
+    rows = [("A", "Sibynophis subpunctatus", "Black-headed snake", ["Black-headed snake", "Duméril's Black-headed Snake"]),
+            ("B", "Sibynophis sagittarius", "Cantor's black-headed snake", ["Cantor's black-headed snake"]),
+            ("C", "Sibynophis collaris", "Collared Black-headed Snake", None),
+            ("D", "Panthera pardus", "Leopard", ["Leopard", "Common Leopard"]),
+            ("E", "Neofelis nebulosa", "Clouded Leopard", None),
+            ("F", "Badis badis", "Badis", ["Badis"]),
+            ("G", "Badis assamensis", "Assam Badis", None),
+            ("H", "Naja naja", None, None)]
+    assert master.english_names(rows) == {"A": "Duméril's Black-headed Snake", "B": "Cantor's black-headed snake",
+                                           "C": "Collared Black-headed Snake", "D": "Leopard", "E": "Clouded Leopard",
+                                           "F": "Badis", "G": "Assam Badis"}

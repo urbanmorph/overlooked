@@ -17,7 +17,9 @@ USAGE = ("col:ID\tcol:status\tcol:scientificName\tcol:rank\n"
          "T6\taccepted\tGopherus agassizii\tspecies\n"
          "T7\taccepted\tUromastyx aegyptia\tspecies\n"
          "T8\taccepted\tHemiphyllodactylus typus\tspecies\n"
-         "T9\taccepted\tCyrtodactylus x\tspecies\n")
+         "T9\taccepted\tCyrtodactylus x\tspecies\n"
+         "T10\taccepted\tElaphe hodgsonii\tspecies\n"
+         "T11\taccepted\tBus cus\tspecies\n")
 VERN = ("col:taxonID\tcol:name\tcol:language\n"
         "T1\tWestern Ghats king cobra\teng\n"
         "T1\tKönigskobra\tdeu\n"
@@ -31,7 +33,9 @@ VERN = ("col:taxonID\tcol:name\tcol:language\n"
         "T8\tCommon Dwarf Gecko\teng\n"                    # a name with no brackets wins
         "T8\tIndopacific Slender Gecko\teng\n"
         "T9\tBattambang Leaf-toed Gecko (\teng\n"        # cut short in the source: no name
-        "T9\tNanling Leopard Gecko]\teng\n")
+        "T9\tNanling Leopard Gecko]\teng\n"
+        "T10\tEnglish common name not available\teng\n"   # a placeholder, not a name
+        "T11\tNot given\teng\n")
 
 
 def export(usage=USAGE, vern=VERN):
@@ -76,7 +80,7 @@ def test_one_english_name_per_accepted_species(tmp_path):
     out = reptiledb.refresh(FakeClb(), None, tmp_path)
     assert rows(out) == {"Ophiophagus kaalinga": "Western Ghats king cobra", "Gopherus agassizii": "Desert Tortoise",
                          "Hemiphyllodactylus typus": "Common Dwarf Gecko", "Helicops scalaris": "Ladder Keelback"}
-    assert duckdb.sql(f"SELECT DISTINCT version FROM '{out}'").fetchall() == [("2026-06",)]
+    assert duckdb.sql(f"SELECT DISTINCT version FROM '{out}'").fetchall() == [(f"2026-06/{reptiledb.READ}",)]
 
 
 def test_the_export_is_read_again_only_for_a_new_version(tmp_path):
@@ -87,7 +91,15 @@ def test_the_export_is_read_again_only_for_a_new_version(tmp_path):
     new = FakeClb(version="2026-11")
     out = reptiledb.refresh(new, None, tmp_path)
     assert new.asked == [reptiledb.DATASET_API, reptiledb.EXPORT]
-    assert duckdb.sql(f"SELECT DISTINCT version FROM '{out}'").fetchall() == [("2026-11",)]
+    assert duckdb.sql(f"SELECT DISTINCT version FROM '{out}'").fetchall() == [(f"2026-11/{reptiledb.READ}",)]
+
+
+def test_a_new_reading_makes_the_table_again(tmp_path, monkeypatch):
+    reptiledb.refresh(FakeClb(), None, tmp_path)
+    monkeypatch.setattr(reptiledb, "READ", reptiledb.READ + 1)
+    again = FakeClb()
+    reptiledb.refresh(again, None, tmp_path)
+    assert again.asked == [reptiledb.DATASET_API, reptiledb.EXPORT]
 
 
 def test_the_last_copy_when_checklistbank_does_not_answer(tmp_path):

@@ -2,6 +2,21 @@
 
 Newest first. Updated as work happens.
 
+## 29 November 2026
+
+- English names from iNaturalist's taxonomy archive (pipeline/inat_names.py), by Latin name. The pictures table found
+  iNaturalist's name only through Wikidata's link to the iNaturalist taxon, and some species have no such link: the
+  Indian Flying Fox, the Small Indian Mongoose and the Small Indian Civet had no English name. Order: the pictures
+  table (iNaturalist, else Wikidata), then for reptiles The Reptile Database, then the archive. Fills 1,964 species
+  (161 fish, 105 amphibians, 60 reptiles, 64 butterflies, 21 bats). The archive (about 80 MB) is read again only
+  when iNaturalist publishes a new one (pipeline/kept.py, shared with the Reptile Database).
+- A name shared in a genus. "Black-headed snake" (Sibynophis subpunctatus) names no one species beside Cantor's and
+  the Collared black-headed snake: an animal takes the longer name iNaturalist also gives it when it ends with the
+  short one (Duméril's Black-headed Snake). 23 names change, all animals; plants keep their short names (a crop's
+  short name is the usual one: Garlic, not cultivated garlic). Asked after a Chitradurga photo of this snake could not
+  be found by name.
+- The Reptile Database's placeholders ("English common name not available", "Not given") are no longer names.
+
 ## 26 November 2026
 
 - Search (ops' Search Console check, 26 Nov: Google knows the species and place URLs but has not crawled them).

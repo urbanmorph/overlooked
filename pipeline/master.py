@@ -69,6 +69,7 @@ from pipeline import (
     gbif,
     griis,
     health,
+    inat_names,
     iucn,
     name_review,
     r2,
@@ -81,6 +82,7 @@ from pipeline.boundaries import title
 from pipeline.gbif import NEW_SPECIES_FROM
 from pipeline.groups import GROUP_SQL, GROUPS
 from pipeline.layer_newspecies import expand, gbif_match
+from pipeline.pictures import capitalise
 from pipeline.r2 import sha256
 from pipeline.site_data import RIGHTS, shard_of
 from pipeline.util import dump, first, now, period, value
@@ -100,6 +102,9 @@ WORKERS = 4  # GBIF match requests at once
 
 SOURCES = ["ZSI", "BSI", "WCVP", "GBIF", "iNaturalist", "Plazi", "IUCN", "Lichens", "Bryophytes"]
 REPTILE_GROUPS = ("Reptiles",)   # the groups the Reptile Database's English names may name (pipeline/reptiledb.py)
+# The groups before the plants (groups.py order). Only these take a longer name to tell a genus' species apart
+# (english_names): plant names on the list are often crops (Garlic, Potato), whose plain name is the usual one.
+ANIMAL_GROUPS = tuple(GROUPS[:GROUPS.index("Plants: orchids")])
 SOURCE_ORDER = " ".join(f"WHEN '{s}' THEN {i}" for i, s in enumerate(SOURCES))   # SQL: CASE source ... END
 LABELS = [
     ("rg", "Research grade (iNaturalist)", "id"),
@@ -1790,6 +1795,58 @@ def previous_period(latest, period):
     return published if published and published < period else None
 
 
+def english_names(rows):
+    """{key: English name} from rows (key, Latin name, English name or None, the species' other English names or
+    None). A name that another species of the same genus has, or ends with ("Black-headed snake" beside "Cantor's
+    black-headed snake", both Sibynophis), names no one species: the species' own longer name that ends with it
+    ("Duméril's Black-headed Snake") takes its place when a source gives one."""
+    genus = {}
+    for key, name, en, _ in rows:
+        if en:
+            genus.setdefault(name.split(" ")[0], []).append((key, en.casefold()))
+    out = {}
+    for key, name, en, others in rows:
+        if not en:
+            continue
+        e = en.casefold()
+        if any(k != key and (o == e or o.endswith(" " + e)) for k, o in genus[name.split(" ")[0]]):
+            en = next((n for n in others or () if n.casefold().endswith(" " + e)), en)
+        out[key] = en
+    return out
+
+
+def english_table(con, inputs, notes):
+    """Table english (key, common): the English name for every file that names a species. iNaturalist's from the
+    pictures table (any species with a photo or a name there, the list's or a partner's), else for a reptile the
+    Reptile Database's, else iNaturalist's by the Latin name (pipeline/inat_names.py); then english_names tells apart
+    an animal genus' species that share a name, by iNaturalist's other names for them."""
+    inat, rdb = inputs.get("inat_names"), inputs.get("reptiledb")
+    if not inat:
+        notes.append("iNaturalist's taxonomy was not found: English names come from the pictures table only.")
+    if not rdb:
+        notes.append("The Reptile Database was not found: reptiles have English names from iNaturalist only.")
+    groups = ", ".join(f"'{g}'" for g in REPTILE_GROUPS)
+    animals = ", ".join(f"'{g}'" for g in ANIMAL_GROUPS)
+    rows = con.sql(f"""
+        WITH i AS (SELECT key, any_value(common) AS common FROM pics WHERE common IS NOT NULL GROUP BY key),
+        n AS ({f"SELECT name, names FROM '{inat}'" if inat else "SELECT NULL::VARCHAR AS name, NULL::VARCHAR[] AS names"}),
+        r AS ({f"SELECT name, english FROM '{rdb}'" if rdb else "SELECT NULL::VARCHAR AS name, NULL::VARCHAR AS english"}),
+        l AS (SELECT l.key, any_value(l.name) AS name, any_value(n.names) AS names,
+                     any_value(r.english) FILTER (WHERE l."group" IN ({groups})) AS rdb,
+                     bool_or(l."group" IN ({animals})) AS animal
+              FROM listed l LEFT JOIN n USING (name) LEFT JOIN r USING (name) WHERE l.key IS NOT NULL GROUP BY l.key)
+        SELECT l.key, l.name, coalesce(i.common, l.rdb), l.names, l.animal FROM l LEFT JOIN i USING (key)
+    """).fetchall()
+    listed = english_names([(key, name, en or capitalise((names or [None])[0]), names if animal else None)
+                            for key, name, en, names, animal in rows])
+    # The list's species as english_names gives them, and the pictures table's names for the others (partners).
+    con.execute("""CREATE OR REPLACE TABLE english AS
+                   WITH e AS (SELECT unnest(?::VARCHAR[]) AS key, unnest(?::VARCHAR[]) AS common)
+                   SELECT * FROM e UNION ALL SELECT key, any_value(common) FROM pics
+                   WHERE common IS NOT NULL AND key NOT IN (SELECT key FROM e) GROUP BY key""",
+                [list(listed), list(listed.values())])
+
+
 def build_id(built):
     """A build's folder name from its build time: "2026-10-28T16:00:44Z" -> "20261028T160044Z" (sorts in time order)."""
     return built.replace("-", "").replace(":", "")
@@ -1958,21 +2015,7 @@ def build(con, paths, out: Path, meta, districts_path, inputs, cache=None, s3=No
                    source VARCHAR, common VARCHAR)""")
         shutil.rmtree(out / "pic", ignore_errors=True)
         notes.append("The pictures table was not found: species pages show no photo.")
-    # English common names by key, for every file that names a species: iNaturalist's (the pictures table), else for a
-    # reptile the Reptile Database's, under the species' own name.
-    rdb, fill = inputs.get("reptiledb"), ""
-    if rdb:
-        groups = ", ".join(f"'{g}'" for g in REPTILE_GROUPS)
-        fill = f"""UNION ALL SELECT l.key, any_value(r.english) FROM listed l JOIN '{rdb}' r USING (name)
-                   WHERE l."group" IN ({groups}) AND l.key IS NOT NULL AND l.key NOT IN (SELECT key FROM i)
-                   GROUP BY l.key"""
-    else:
-        notes.append("The Reptile Database was not found: reptiles have English names from iNaturalist only.")
-    con.sql(f"""
-        CREATE OR REPLACE TABLE english AS
-        WITH i AS (SELECT key, any_value(common) AS common FROM pics WHERE common IS NOT NULL GROUP BY key)
-        SELECT * FROM i {fill}
-    """)
+    english_table(con, inputs, notes)
     if inputs.get("globi_edges"):
         web_files(con, inputs["globi_edges"], out)
     else:
@@ -2003,7 +2046,7 @@ def fingerprint(paths, inputs, cache, extra=None, code=None):
     gives the same files."""
     h = hashlib.sha256(json.dumps(extra, sort_keys=True).encode())
     for p in [*paths.values(), *(inputs.get(k) for k in ("zsi", "wcvp", "bsi", "bsi_monographs", "globi", "globi_edges", "soib", "ebird_india", "lichens",
-                                                     "bryophytes", "zotero", "evidence", "bold", "iucn_detail", "pictures", "wcvp_ranges", "griis", "reptiledb")),
+                                                     "bryophytes", "zotero", "evidence", "bold", "iucn_detail", "pictures", "wcvp_ranges", "griis", "reptiledb", "inat_names")),
               *(inputs.get("described") or {}).values()]:
         h.update((sha256(p) if isinstance(p, Path) and p.exists() else "-").encode())
     for k in ("inat", "newspecies", "inat_genus", "inat_coarse"):
@@ -2086,7 +2129,8 @@ def run(a):
               "iucn_detail": iucn_detail_input(s3),
               "bsi_monographs": bsi_monographs_input(s3), "wcvp_ranges": wcvp_ranges_input(s3),
               "griis": griis.refresh(http, s3, CACHE / "griis"),
-              "reptiledb": reptiledb.refresh(http, s3, CACHE / "reptiledb"), "inat": inat_doc, "newspecies": ns_doc,
+              "reptiledb": reptiledb.refresh(http, s3, CACHE / "reptiledb"),
+              "inat_names": inat_names.refresh(http, s3, CACHE / "inat_names"), "inat": inat_doc, "newspecies": ns_doc,
               "inat_genus": genus_doc, "inat_coarse": coarse_doc}
     cache = match_cache(s3)
     con = duckdb.connect()
