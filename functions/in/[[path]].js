@@ -7,6 +7,11 @@ import { groupSlug, placePath, places } from '../lib/places.js';
 
 const HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=3600' };
 const page = (html, status = 200) => new Response(html, { status, headers: HEADERS });
+/** 503 when the data cannot be read; the cause goes to the log (Cloudflare's), as the visitor needs only "try again". */
+function busy(url, e) {
+  console.error(`503 ${url.pathname}: ${e?.stack || e}`);
+  return new Response('The list cannot be read just now. Try again in a few minutes.', { status: 503, headers: { 'retry-after': '300' } });
+}
 
 /** The answer for one request; `asset()` gives the shell (site/in.html), `data` reads the list. */
 export async function handle(request, env, asset, data = { where: speciesWhere, counts: placeCounts }) {
@@ -16,8 +21,8 @@ export async function handle(request, env, asset, data = { where: speciesWhere, 
   let C;
   try {
     C = await data.counts(env);
-  } catch {
-    return new Response('The list cannot be read just now. Try again in a few minutes.', { status: 503, headers: { 'retry-after': '300' } });
+  } catch (e) {
+    return busy(url, e);
   }
   const place = parts[0] ? places(C.S, C.districts).find(p => p.slug === parts[0]) : null;
   const gi = place && parts[1] ? C.S.groups.findIndex(g => groupSlug(g) === parts[1]) : -1;
@@ -28,8 +33,8 @@ export async function handle(request, env, asset, data = { where: speciesWhere, 
     if (!place) return page(placesIndex(await shell(), { C }));
     const d = await data.where(env, { ...place.filter, ...(gi >= 0 ? { group: C.S.groups[gi] } : {}) });
     return page(gi >= 0 ? groupPage(await shell(), { place, gi, d, C }) : placeHub(await shell(), { place, d, C }));
-  } catch {
-    return new Response('The list cannot be read just now. Try again in a few minutes.', { status: 503, headers: { 'retry-after': '300' } });
+  } catch (e) {
+    return busy(url, e);
   }
 }
 

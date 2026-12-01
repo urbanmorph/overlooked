@@ -702,3 +702,15 @@ test('get_species: the English name of a species with no photo comes from the na
   assert.equal(s.english, 'Malabar Aus');
   assert.equal(s.photo, null);
 });
+
+test('an R2 read that fails once is tried again before the answer fails', async () => {
+  const store = bucket();
+  let failed = 0;
+  const flaky = { get: async key => (failed++ === 0 ? Promise.reject(new Error('R2 hiccup')) : store.get(key)) };
+  env = { DATA: flaky }; _reset();
+  assert.equal((await out('find_species', { name: 'aus' })).species[0].key, 'K1');
+  env = { DATA: { get: async () => { throw new Error('R2 down'); } } }; _reset();
+  const r = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find_species', arguments: { name: 'aus' } } });
+  assert.ok((await r.json()).error, 'a read that fails twice is an error');
+  fresh();
+});

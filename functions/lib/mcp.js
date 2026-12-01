@@ -56,10 +56,13 @@ let memo = { checked: 0, base: null, week: null, files: new Map() };
 /** For tests: forget what this isolate has read. */
 export function _reset() { memo = { checked: 0, base: null, week: null, files: new Map() }; }
 
-async function r2(env, key, kind = 'json') {
-  const o = await env.DATA.get(key);
-  if (!o) return null;
-  return kind === 'json' ? o.json() : o.arrayBuffer();
+/** One file from R2 (null when there is none), read again once if the read fails: R2 fails now and then. */
+function r2(env, key, kind = 'json') {
+  const read = async () => {
+    const o = await env.DATA.get(key);
+    return o && (kind === 'json' ? o.json() : o.arrayBuffer());
+  };
+  return read().catch(read);
 }
 
 /** The current week of the master list (re-read every LATEST_TTL); the cache empties when the week changes. */

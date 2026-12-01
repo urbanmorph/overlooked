@@ -176,6 +176,30 @@ test('when the data cannot be read: 503, try again later, not a page that says n
   assert.ok(r.headers.get('retry-after'));
 });
 
+test('a 503 logs why the data could not be read', async () => {
+  const logged = [], was = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  try {
+    await get('/in/kerala/birds', { where: async () => { throw new Error('R2 down'); }, counts });
+    await get('/in/kerala/birds', { where: counts, counts: async () => { throw new Error('no published list'); } });
+  } finally { console.error = was; }
+  assert.equal(logged.length, 2);
+  assert.match(logged[0], /\/in\/kerala\/birds.*R2 down/);
+  assert.match(logged[1], /no published list/);
+});
+
+test('a sitemap 503 logs its cause too', async () => {
+  const logged = [], was = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  let r;
+  try {
+    r = await sitemap({ request: new Request('https://yellide.com/sitemaps/places.xml'), env: {}, params: { name: 'places.xml' },
+      counts: async () => { throw new Error('R2 down'); } });
+  } finally { console.error = was; }
+  assert.equal(r.status, 503);
+  assert.match(logged.join('\n'), /places\.xml.*R2 down/);
+});
+
 test('/sitemaps/places.xml: /in, every place and every group in a place with enough species; nothing thin', async () => {
   const r = await sitemap({ request: new Request('https://yellide.com/sitemaps/places.xml'), env: {}, params: { name: 'places.xml' }, counts });
   assert.equal(r.status, 200);

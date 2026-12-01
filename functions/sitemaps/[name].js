@@ -41,7 +41,8 @@ export async function onRequest({ env, params, counts = placeCounts, where = spe
   if (name === 'places.xml' || name === 'priority.xml') {
     try {
       return await (name === 'places.xml' ? placesSitemap(env, counts) : prioritySitemap(env, counts, where));
-    } catch {
+    } catch (e) {
+      console.error(`503 /sitemaps/${name}: ${e?.stack || e}`);
       return new Response('Not available just now', { status: 503, headers: { 'retry-after': '300' } });
     }
   }
