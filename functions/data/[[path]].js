@@ -12,9 +12,16 @@ export async function onRequest({ request, env, params }) {
     return new Response('Not found', { status: 404 });
   }
 
-  const obj = request.method === 'HEAD'
-    ? await env.DATA.head(key)
-    : await env.DATA.get(key, { range: request.headers, onlyIf: request.headers });
+  const read = () => (request.method === 'HEAD'
+    ? env.DATA.head(key)
+    : env.DATA.get(key, { range: request.headers, onlyIf: request.headers }));
+  let obj;
+  try {
+    obj = await read().catch(read);   // one more try: R2 fails now and then
+  } catch (e) {
+    console.error(`503 /data/${key}: ${e?.stack || e}`);
+    return new Response('Cannot be read just now. Try again in a few minutes.', { status: 503, headers: { 'retry-after': '300' } });
+  }
   if (!obj) return new Response('Not found', { status: 404 });
 
   const headers = new Headers();

@@ -38,3 +38,22 @@ test('data files are open to agents and crawlers but kept out of search results'
   assert.equal(r.headers.get('X-Robots-Tag'), 'noindex');
   assert.equal(r.headers.get('Access-Control-Allow-Origin'), '*');
 });
+
+test('an R2 read that fails once is tried again; failing twice is a logged 503, not a crash', async () => {
+  const obj = { size: SIZE, httpEtag: '"e"', body: 'x', writeHttpMetadata() {} };
+  let n = 0;
+  const flaky = { get: async () => (n++ === 0 ? Promise.reject(new Error('R2 hiccup')) : obj), head: async () => obj };
+  const req = () => new Request('https://x/data/latest.json');
+  assert.equal((await onRequest({ request: req(), env: { DATA: flaky }, params: { path: ['latest.json'] } })).status, 200);
+
+  const logged = [], was = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  let r;
+  try {
+    const down = { get: async () => { throw new Error('R2 down'); }, head: async () => { throw new Error('R2 down'); } };
+    r = await onRequest({ request: req(), env: { DATA: down }, params: { path: ['latest.json'] } });
+  } finally { console.error = was; }
+  assert.equal(r.status, 503);
+  assert.ok(r.headers.get('retry-after'));
+  assert.match(logged.join('\n'), /latest\.json.*R2 down/);
+});
