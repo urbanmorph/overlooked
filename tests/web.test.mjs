@@ -126,3 +126,40 @@ test('thumbnails ask iNaturalist and Commons for a small picture', () => {
   const { rows } = relatives([['K', 'Aus bus', 1900, 2020, 1, 0, 0, 0, 0, 0, 0, 0, 'https://x/photos/1/medium.jpg', null]], 'K', 'Aus bus', S);
   assert.equal(rows[0].pic, 'https://x/photos/1/square.jpg');
 });
+
+// Where a species is (issue #28, point 1): the map opens on a small range, and the page names the places.
+import { pathBox, rangeView, whereText } from '../site/assets/web.js';
+
+test('pathBox: the bounds of a district path (a start point and relative steps; a tiny island is a 1-unit square)', () => {
+  assert.deepEqual(pathBox('M10 20l5 0 0-8-5 0zM40 40h1v1h-1z'), [10, 12, 41, 41]);
+});
+
+test('rangeView: a small range opens zoomed on its districts, with room around them; a wide one is not zoomed', () => {
+  const full = [0, 0, 1000, 1000];
+  const ds = [
+    { id: 1, state_lgd: 35, d: 'M900 800l10 0 0 30-10 0z' },   // two island districts
+    { id: 2, state_lgd: 35, d: 'M905 850l8 0 0 20-8 0z' },
+    { id: 3, state_lgd: 32, d: 'M100 100l50 0 0 50-50 0z' },
+    { id: 4, state_lgd: 9, d: 'M600 200l50 0 0 50-50 0z' },
+  ];
+  const on = ids => new Map(ds.map(d => [d.id, { cls: ids.includes(d.id) ? 'recent' : 'none' }]));
+  const v = rangeView(ds, on([1, 2]), full);
+  assert.ok(v, 'the islands are a small range');
+  const [x, y, w, h] = v;
+  assert.ok(x < 900 && y < 800 && x + w > 913 && y + h > 870, 'every recorded district is in view');
+  assert.ok(w >= 120 && h >= 120, 'never zoomed closer than about an eighth of India');
+  assert.equal(rangeView(ds, on([1, 3]), full), null, 'records far apart: India');
+  assert.equal(rangeView(ds, on([]), full), null, 'no record: India');
+  const state = new Map(ds.map(d => [d.id, { cls: d.state_lgd === 35 ? 'state' : 'none' }]));
+  assert.ok(rangeView(ds, state, full), 'a state with an open record but no district counts as its districts');
+});
+
+test('whereText: the places in words, by full name; a long list is counted', () => {
+  assert.equal(whereText(['Andaman & Nicobar'], ['South Andaman']),
+    'Recorded in India only in Andaman & Nicobar (GBIF records in 1 district: South Andaman).');
+  assert.equal(whereText(['Kerala', 'Karnataka', 'Goa'], []), 'Recorded in India in Goa, Karnataka and Kerala.');
+  const many = ['Assam', 'Bihar', 'Goa', 'Gujarat', 'Kerala', 'Punjab'];
+  assert.equal(whereText(many, Array.from({ length: 40 }, (_, i) => `D${i}`)),
+    'Recorded in 6 states and union territories of India (GBIF records in 40 districts). The list is under the map.');
+  assert.equal(whereText([], []), 'No open record with a state yet.');
+});

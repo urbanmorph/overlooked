@@ -6,12 +6,12 @@
 // labels) they are counted from the group files, so the map, cards and list always show the same species.
 
 import { getJSON, snapshot, fmt, esc, $, bit, tags, showLoadError, sumGroups, nameMatches, setParams, speciesName, speciesInline, iucnBadge, model, slug, speciesPath } from './common.js?v=fcc2afe386';
-import { drawMap, legendHTML } from './map.js?v=52b039a109';
+import { drawMap, legendHTML } from './map.js?v=3d68aca4cc';
 import { signed } from './trend.js?v=3cc59669c8';
 import { knowledge, segmentChanges } from './funnel.js?v=14c35d469b';
 import { redlist } from './redlist.js?v=0e992ef47d';
 import { gaps, gapAbsent } from './gaps.js?v=e98202eee5';
-import { groupShares, pyramidHTML, pyramidKey, shareState } from './web.js?v=d34dfc893d';
+import { groupShares, pyramidHTML, pyramidKey, shareState } from './web.js?v=2bf0863a49';
 import { CATS } from './cats.js?v=7d886060d4';
 
 const VIEW_TEXT = {

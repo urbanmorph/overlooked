@@ -3,6 +3,7 @@
 import { esc, fmt } from './common.js?v=fcc2afe386';
 
 const RAMP = ['--q0', '--q1', '--q2', '--q3', '--q4'];
+let maps = 0;   // each map's own id, for its inset
 
 export function drawMap(box, boundaries, { onPick, label, pickLabel = 'Open' } = {}) {
   const [x, y, w, h] = boundaries.viewBox;
@@ -11,11 +12,12 @@ export function drawMap(box, boundaries, { onPick, label, pickLabel = 'Open' } =
     if (!byState.has(d.state_lgd)) byState.set(d.state_lgd, []);
     byState.get(d.state_lgd).push(d);
   }
-  let svg = `<svg viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(label || 'Map of India by district')}">`;
+  const gid = `map-${++maps}`;
+  let svg = `<svg viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(label || 'Map of India by district')}"><g id="${gid}">`;
   for (const [s, ds] of byState) {
     svg += `<g data-state="${s}">` + ds.map(d => `<path data-id="${d.id}" d="${d.d}"/>`).join('') + '</g>';
   }
-  box.innerHTML = svg + '</svg><div class="tip" hidden></div>';
+  box.innerHTML = svg + '</g></svg><div class="tip" hidden></div>';
   const el = box.querySelector('svg');
   const tip = box.querySelector('.tip');
   const paths = new Map([...el.querySelectorAll('path')].map(p => [+p.dataset.id, p]));
@@ -83,8 +85,26 @@ export function drawMap(box, boundaries, { onPick, label, pickLabel = 'Open' } =
       for (const p of el.querySelectorAll('path.sel')) p.classList.remove('sel');
       if (id != null && paths.has(id)) { const p = paths.get(id); p.classList.add('sel'); p.parentNode.appendChild(p); }
     },
+    /** Open on a part of India (view [x, y, w, h]), with a small map of India in a corner that marks it; null: India. */
+    zoom(view) {
+      el.setAttribute('viewBox', (view || full).join(' '));
+      let inset = box.querySelector('.inset');
+      if (!view) { if (inset) inset.hidden = true; return; }
+      if (!inset) {
+        box.insertAdjacentHTML('beforeend', `<svg class="inset" viewBox="${full.join(' ')}" aria-hidden="true"><use href="#${gid}"/><rect/></svg>`);
+        inset = box.querySelector('.inset');
+      }
+      const [vx, vy, vw, vh] = view;
+      Object.entries({ x: vx, y: vy, width: vw, height: vh }).forEach(([k, v]) => inset.querySelector('rect').setAttribute(k, v));
+      inset.hidden = false;
+    },
+    /** A stronger outline on these districts (ids). */
+    mark(ids) {
+      const on = new Set(ids);
+      for (const [id, p] of paths) p.classList.toggle('on', on.has(id));
+    },
     focusState(state) {
-      for (const g of el.querySelectorAll('g')) {
+      for (const g of el.querySelectorAll('g[data-state]')) {
         for (const p of g.children) p.classList.toggle('dim', state != null && +g.dataset.state !== state);
       }
       if (state == null) { el.setAttribute('viewBox', full.join(' ')); return; }

@@ -3,10 +3,10 @@
 // (GloBI); its relatives in the family on a time axis; then the details: status, sources, labels, evidence, links.
 
 import { snapshot, getJSON, fmt, esc, $, bit, tags, showDevBanner, sourceLine, showLoadError, safeHref, iucnBadge, model, speciesTitle, speciesText, shardOf, speciesPath } from './common.js?v=fcc2afe386';
-import { drawMap } from './map.js?v=52b039a109';
+import { drawMap } from './map.js?v=3d68aca4cc';
 import { gbifKeyOf, gbifIndiaLinks, gbifNameSearch, nextSteps } from './links.js?v=91a54857a5';
 import { barcodeText, countText, localNames, shortlistLink } from './evidence.js?v=daae257238';
-import { VERBS, gapStates, glyphSVG, groupShares, pyramidHTML, pyramidKey, relatives, tree, whereFill } from './web.js?v=d34dfc893d';
+import { VERBS, gapStates, glyphSVG, groupShares, pyramidHTML, pyramidKey, rangeView, relatives, tree, whereFill, whereText } from './web.js?v=2bf0863a49';
 
 // What each status (summary.json status, species_model.js) means, in a sentence.
 const STATUS_TEXT = [
@@ -195,7 +195,8 @@ try {
     onPick: d => { location.href = `/?state=${d.state_lgd}`; },
   });
   const since = S.recent_from;
-  map.fill(whereFill(boundaries.districts, gbif?.districts, byState, since),
+  const fill = whereFill(boundaries.districts, gbif?.districts, byState, since);
+  map.fill(fill,
     v => ({ recent: '--q3', old: '--q1', state: '--q0', none: '--none' }[v.cls]),
     (id, v) => [v.cls === 'recent' || v.cls === 'old' ? `${fmt(v.n)} GBIF record${v.n === 1 ? '' : 's'}, ${v.first ?? '?'} to ${v.latest ?? '?'}`
       : v.cls === 'state' ? 'Recorded in this state, but no record gives the district' : 'No open record in the state',
@@ -204,9 +205,28 @@ try {
     <span class="lbl"><i class="sw" style="background:var(--q1);border:0"></i>Older record</span>
     <span class="lbl"><i class="sw" style="background:var(--q0);border:0"></i>Recorded in the state, district not given</span>
     <span class="lbl"><i class="sw" style="background:var(--zero);border:0"></i>No open record</span>`;
+  // A small range opens zoomed on its districts (issue #28); a button goes to all of India and back.
+  const view = rangeView(boundaries.districts, fill, boundaries.viewBox);
+  if (view) {
+    map.mark((gbif?.districts || []).map(d => d[0]));
+    map.zoom(view);
+    const zb = $('#mapzoom');
+    let zoomed = true;
+    const label = () => { zb.textContent = zoomed ? 'Show all of India' : 'Zoom to the records'; };
+    zb.onclick = () => { zoomed = !zoomed; map.zoom(zoomed ? view : null); label(); };
+    label();
+    zb.hidden = false;
+  }
   const nDist = gbif?.districts?.length || 0;
-  $('#where').textContent = nObs ? `Open records in ${fmt(nObs)} state${nObs === 1 ? '' : 's'}${nDist ? `; GBIF records placed in ${fmt(nDist)} district${nDist === 1 ? '' : 's'}` : ''}.`
-    : 'No open record with a state yet.';
+  const where = states.filter(s => s.obs), districtName = new Map(boundaries.districts.map(d => [d.id, d.name]));
+  $('#where').textContent = whereText(where.map(s => s.name), (gbif?.districts || []).map(d => districtName.get(d[0])).filter(Boolean));
+  if (where.length > 5) {
+    const n = new Map();
+    for (const [id, , , r] of gbif?.districts || []) { const st = map.info.get(id)?.state_lgd; n.set(st, (n.get(st) || 0) + r); }
+    $('#instates').innerHTML = `<b>States and union territories with an open record:</b> ${[...where].sort((a, b) => a.name.localeCompare(b.name))
+      .map(s => `${esc(s.name)}${n.get(Number(s.code)) ? ` <span class="muted">(${fmt(n.get(Number(s.code)))} GBIF record${n.get(Number(s.code)) === 1 ? '' : 's'})</span>` : ''}`).join(', ')}.`;
+    $('#instates').hidden = false;
+  }
   const waitList = states.filter(s => s.wait).sort((a, b) => b.wait - a.wait).slice(0, 8);
   $('#waiting').innerHTML = waitList.length && taxon ? `Observations that wait for a name: ${waitList.map(s => `<a href="${identify(S.waiting?.places?.[s.code] ?? S.waiting?.places?.india)}" target="_blank" rel="noopener">${esc(s.name)} (${fmt(s.wait)})</a>`).join(', ')}. Help name them on iNaturalist.` : '';
 
@@ -226,7 +246,7 @@ try {
   const placed = gbif?.districts?.reduce((a, d) => a + d[3], 0) || 0;
   const firstYear = gbif?.districts?.length ? Math.min(...gbif.districts.map(d => d[1]).filter(y => y > 0)) : null;
   $('#tiles').innerHTML = [
-    [fmt(nObs), `state${nObs === 1 ? '' : 's'} with an open record`, nDist ? `${fmt(nDist)} districts` : ''],
+    [fmt(nObs), `state${nObs === 1 ? '' : 's'} with an open record`, nDist ? `${fmt(nDist)} district${nDist === 1 ? '' : 's'}` : ''],
     latestYear ? [String(latestYear), 'latest placed record', Number.isFinite(firstYear) ? `first ${firstYear}` : ''] : null,
     placed ? [fmt(placed), 'GBIF records placed', 'in a district'] : null,
     [fmt(partners ?? 0), 'partner species', 'GloBI'],

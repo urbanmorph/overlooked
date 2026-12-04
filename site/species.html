@@ -19,15 +19,15 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/ibm-plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/ibm-plex-mono-500-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/style.css?v=9ab2823757">
+<link rel="stylesheet" href="/assets/style.css?v=b543447a49">
 <!-- /part:head -->
 <script>window.early = Object.fromEntries(['layers/master/latest.json', 'latest.json'].map(p => [p, fetch('/data/' + p)]));
 // The part under the map shows once species.js has drawn it; at the latest after 15 s, should the script not load.
 document.documentElement.classList.add('sp-loading');
 setTimeout(() => document.documentElement.classList.remove('sp-loading'), 15000);</script>
 <link rel="modulepreload" href="/assets/common.js?v=fcc2afe386">
-<link rel="modulepreload" href="/assets/map.js?v=52b039a109">
-<script type="module" src="/assets/species.js?v=e3f944d8fe"></script>
+<link rel="modulepreload" href="/assets/map.js?v=3d68aca4cc">
+<script type="module" src="/assets/species.js?v=11d44a08de"></script>
 </head>
 <body>
 <!-- part:noscript -->
@@ -91,7 +91,9 @@ setTimeout(() => document.documentElement.classList.remove('sp-loading'), 15000)
       <div class="ex-sel"><div class="grow"><h2>Where in India</h2>
         <p class="note" id="where" style="margin:4px 0 0"></p></div></div>
       <div id="map" class="mapbox" aria-label="Map"></div>
+      <button class="b map-zoom" id="mapzoom" type="button" hidden></button>
       <div class="legend" id="legend"></div>
+      <p class="note" id="instates" hidden></p>
       <p class="note" id="waiting"></p>
       <p class="note" id="shortlisted" hidden></p>
     </div>

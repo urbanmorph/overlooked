@@ -144,3 +144,49 @@ export function whereFill(districts, gbifDistricts, states, since) {
     return [d.id, { cls, first: r?.first ?? null, latest: r?.latest ?? null, n: r?.n ?? 0, obs: !!s.obs, wait: s.wait || 0 }];
   }));
 }
+
+/** The bounds [x0, y0, x1, y1] of a district path (pipeline/boundaries.py: "M x y" then relative "l" steps, or a
+ *  tiny island's "h1v1h-1" square). */
+export function pathBox(d) {
+  let x = 0, y = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const at = () => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  for (const [, c, args] of d.matchAll(/([MlhvzZ])([^MlhvzZ]*)/g)) {
+    const n = (args.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number);
+    if (c === 'M') { [x, y] = n; at(); } else if (c === 'l') for (let i = 0; i + 1 < n.length; i += 2) { x += n[i]; y += n[i + 1]; at(); }
+    else if (c === 'h') { x += n[0]; at(); } else if (c === 'v') { y += n[0]; at(); }
+  }
+  return [x0, y0, x1, y1];
+}
+
+const SMALL = 0.25;   // a range at most this share of India's width and height opens zoomed
+const NEAREST = 0.12; // and never closer than this share, so a single district keeps its neighbours around it
+
+/** The view [x, y, w, h] that a species map opens on when its records are in a small part of India, else null.
+ *  fill is whereFill's: a district counts when it has a GBIF record, or an open record in its state gives no district. */
+export function rangeView(districts, fill, full) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const d of districts) {
+    if ((fill.get(d.id)?.cls ?? 'none') === 'none') continue;
+    const b = pathBox(d.d);
+    x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
+  }
+  const [, , W, H] = full;
+  if (x0 === Infinity || x1 - x0 > SMALL * W || y1 - y0 > SMALL * H) return null;
+  const m = 0.25 * Math.max(x1 - x0, y1 - y0);
+  const w = Math.max(x1 - x0 + 2 * m, NEAREST * W), h = Math.max(y1 - y0 + 2 * m, NEAREST * H);
+  return [(x0 + x1 - w) / 2, (y0 + y1 - h) / 2, w, h];
+}
+
+const and = names => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+const NAMED = 5;   // more states, or districts, than this are counted, not named
+
+/** Where a species is recorded, in words: the states (full names) with an open record and the districts of its
+ *  GBIF records. */
+export function whereText(states, districts) {
+  if (!states.length) return 'No open record with a state yet.';
+  const ss = [...states].sort((a, b) => a.localeCompare(b)), ds = [...districts].sort((a, b) => a.localeCompare(b));
+  const nd = ds.length;
+  const inDistricts = nd ? ` (GBIF records in ${fmt(nd)} district${nd === 1 ? '' : 's'}${nd <= NAMED ? `: ${and(ds)}` : ''})` : '';
+  if (ss.length > NAMED) return `Recorded in ${fmt(ss.length)} states and union territories of India${inDistricts}. The list is under the map.`;
+  return `Recorded in India ${ss.length === 1 ? 'only ' : ''}in ${and(ss)}${inDistricts}.`;
+}

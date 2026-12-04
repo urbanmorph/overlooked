@@ -78,6 +78,13 @@ section { margin-top: 32px }
 .mapbox path:hover { stroke: var(--ink); stroke-width: 1.5 }
 .mapbox path.sel, .mapbox path.hl { stroke: var(--ink); stroke-width: 2.5 }
 .mapbox path.dim { opacity: .35 }
+.mapbox path.on { stroke: var(--ink); stroke-width: 1.5 }
+.mapbox .inset { position: absolute; right: 8px; bottom: 8px; width: 22%; max-width: 120px; height: auto; aspect-ratio: 2711 / 3054;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 4px; pointer-events: none }
+.mapbox .inset path { stroke: none; cursor: default }
+.mapbox .inset rect { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke }
+.mapbox .inset[hidden] { display: none }
+.mapbox + .map-zoom { margin-top: 8px; width: auto; align-self: flex-start }
 .tip { position: absolute; left: 0; top: 0; pointer-events: none; background: var(--ink); color: #fff; font-size: 13px; line-height: 1.4; padding: 6px 9px; border-radius: 6px; width: max-content; max-width: min(280px, 100%); z-index: 2 }
 .tip.touch { pointer-events: auto; font-size: 14px; padding: 10px 12px } .tip button.b { margin-top: 8px; font-weight: 600 }
 .legend { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13px; color: var(--ink-2) }

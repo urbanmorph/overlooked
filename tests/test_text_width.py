@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parent.parent / "site"
-MAY_CAP = {".wrap", ".tip", "label.f", "label.f select", ".search", ".tag"}
+MAY_CAP = {".wrap", ".tip", "label.f", "label.f select", ".search", ".tag", ".mapbox .inset"}   # .inset: a small map, not text
 
 
 def css_rules():
