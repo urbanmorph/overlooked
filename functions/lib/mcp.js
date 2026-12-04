@@ -76,10 +76,21 @@ async function current(env) {
   return memo;
 }
 
-/** Keep a read (a promise) for the isolate and week; a failed read is dropped, so the next call tries again. */
+/** Keep a read for the isolate and week; a failed read is dropped, so the next call tries again. Requests share a
+ *  read in progress, but a promise can settle only in the request that made it: when that request ends first (the
+ *  visitor left), the others see it fail and read again themselves. A finished read is kept as its value. */
 function kept(m, id, read) {
-  if (!m.files.has(id)) m.files.set(id, read().catch(e => { m.files.delete(id); throw e; }));
-  return m.files.get(id);
+  const have = m.files.get(id);
+  if (have && 'value' in have) return Promise.resolve(have.value);
+  if (have) return have.p.catch(() => begin());
+  return begin();
+  function begin() {
+    const entry = {};
+    entry.p = read().then(v => { entry.value = v; return v; },
+      e => { if (m.files.get(id) === entry) m.files.delete(id); throw e; });
+    m.files.set(id, entry);
+    return entry.p;
+  }
 }
 
 /** A file of the current list. The index, summary and meta files are kept for the isolate and week; the shards

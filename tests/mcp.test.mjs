@@ -714,3 +714,21 @@ test('an R2 read that fails once is tried again before the answer fails', async 
   assert.ok((await r.json()).error, 'a read that fails twice is an error');
   fresh();
 });
+
+test('a shared read that fails for the request that began it is read again by the next request (the 503s of 4 Dec)', async () => {
+  const store = bucket();
+  let fails = 2;   // both tries of the first request's read; a read begun by a request that ended fails the same way
+  const later = ms => new Promise(r => setTimeout(r, ms));
+  const DATA = { get: async key => {
+    if (key.endsWith('mcp/rows.bin') && fails-- > 0) { await later(20); throw new Error('request ended'); }   // still going when the second request asks
+    return store.get(key);
+  } };
+  env = { DATA }; _reset();
+  const [a, b] = await Promise.all([
+    rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'count_species', arguments: {} } }),
+    rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'count_species', arguments: {} } }),
+  ]);
+  assert.ok((await a.json()).error, 'the request whose own read failed: an error (in the site, a visitor who left)');
+  assert.ok((await b.json()).result?.structuredContent.counts, 'the request that joined it reads again and answers');
+  fresh();
+});
