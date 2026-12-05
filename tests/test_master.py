@@ -1474,6 +1474,10 @@ def test_a_name_shared_in_its_genus_takes_the_species_own_longer_name():
 def held_build(inputs, tmp_path, monkeypatch):
     """The fixture plus Jus kus (K9): a spider known in India from one specimen, with 300 records elsewhere and none
     nearby. World data (records outside India, of them nearby) is a table; the build says which species to ask next."""
+    return held(inputs, tmp_path, monkeypatch)
+
+
+def held(inputs, tmp_path, monkeypatch, extra=None):
     monkeypatch.setattr(master, "ASSESSABLE_STATES", 1)
     monkeypatch.setattr(master, "CACHE", tmp_path / "cache")
     con = duckdb.connect()
@@ -1491,7 +1495,8 @@ def held_build(inputs, tmp_path, monkeypatch):
     iucn_table(con)
     out = tmp_path / "out"
     summary = master.build(con, p, out, {"period": "2026-12", "snapshot": "2026-12", "built": "x"}, inputs["districts"],
-                           {**inputs["inputs"], "world": world_table, "world_want": asked.extend}, cache={}, http=FakeGbif())
+                           {**inputs["inputs"], "world": world_table, "world_want": asked.extend, **(extra or {})}, cache={},
+                           http=FakeGbif())
     listed = {r[0] for r in duckdb.sql(f"SELECT name FROM '{out / 'master.parquet'}'").fetchall()}
     return {"summary": summary, "out": out, "asked": asked, "listed": listed}
 
@@ -1527,6 +1532,18 @@ def test_held_species_are_on_records_to_fix(held_build):
     assert by["Jus kus"][0] == "K9" and by["Jus kus"][3:] == [False, 1, 300, "sp"]
     assert by["Eus fus"][3:] == [True, 2, 50, "dna"]
     assert rows[0][1] == "Jus kus"                      # held back first
+
+
+def test_a_spider_on_the_araneae_of_india_checklist_stays_counted(inputs, tmp_path, monkeypatch):
+    """Issue #28, point 3: the spider checklist (pipeline/spiders.py) is a listing source. Jus kus is on it, so the
+    record keepers give it for India: a second line of evidence, so it is not flagged; a source like any checklist."""
+    sp = tmp_path / "spiders.csv"
+    sp.write_text("family,no,name,genus\nAraneidae,1,Jus kus,Jus\nAraneidae,2,Pus spider,Pus\n")
+    b = held(inputs, tmp_path, monkeypatch, {"spiders": sp})
+    assert "Jus kus" in b["listed"]
+    rows = {r[1] for r in json.loads((b["out"] / "review" / "held.json").read_text())["rows"]}
+    assert "Jus kus" not in rows and "Eus fus" in rows
+    assert "Spiders" in b["summary"]["sources"]
 
 
 def test_an_override_moves_the_record_count_with_the_records(tmp_path):

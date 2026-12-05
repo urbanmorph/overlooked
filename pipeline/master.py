@@ -101,7 +101,7 @@ CHECKPOINT = 600  # seconds between saves of the match cache
 RETRIES, BACKOFF = 5, 30  # GBIF match: tries per name, and names failing in a row before stopping; seconds
 WORKERS = 4  # GBIF match requests at once
 
-SOURCES = ["ZSI", "BSI", "WCVP", "GBIF", "iNaturalist", "Plazi", "IUCN", "Lichens", "Bryophytes"]
+SOURCES = ["ZSI", "BSI", "WCVP", "GBIF", "iNaturalist", "Plazi", "IUCN", "Lichens", "Bryophytes", "Spiders"]
 REPTILE_GROUPS = ("Reptiles",)   # the groups the Reptile Database's English names may name (pipeline/reptiledb.py)
 # The groups before the plants (groups.py order). Only these take a longer name to tell a genus' species apart
 # (english_names): plant names on the list are often crops (Garlic, Potato), whose plain name is the usual one.
@@ -133,7 +133,7 @@ LABELS = [
 ]
 # Sources that give a species for India by listing it: a species on one of them is never held back by the evidence
 # rule (world.RULE), nor is one a source marks endemic to India.
-LIST_SOURCES = ("ZSI", "BSI", "WCVP", "Plazi", "Lichens", "Bryophytes")
+LIST_SOURCES = ("ZSI", "BSI", "WCVP", "Plazi", "Lichens", "Bryophytes", "Spiders")
 # Query L: why a record cannot go in a district.
 PROBLEM_LABEL = {"none": "lnc", "coarse": "lco", "issue": "lfl"}
 CODES = [c for c, _, _ in LABELS]
@@ -277,6 +277,12 @@ def iucn_detail_input(s3):
     """Population trends and ranges from IUCN's assessments (pipeline/iucn_api.py, monthly on Actions)."""
     from pipeline import iucn_api
     return r2.fetch(s3, iucn_api.R2_PREFIX + "iucn_detail.parquet", iucn_api.CACHE / "iucn_detail.parquet")
+
+
+def spiders_input(s3):
+    """The spider checklist table (pipeline/spiders.py)."""
+    from pipeline import spiders
+    return r2.fetch(s3, spiders.R2_DIR + spiders.TABLE, spiders.CACHE / spiders.TABLE)
 
 
 def bryophytes_input(s3):
@@ -527,6 +533,14 @@ def load_bryophytes(con, path):
                 FROM read_csv('{path}', header = true, all_varchar = true) WHERE coalesce(name, '') <> ''""")
 
 
+def load_spiders(con, path):
+    """The spiders of India (pipeline/spiders.py; Caleb & Sankaran, Araneae of India): species by name and genus. A
+    subspecies counts as its species."""
+    con.sql(f"""INSERT INTO names_in SELECT DISTINCT 'Spiders', binomial(name), NULL, 'Animalia', 'Arthropoda',
+                'Arachnida', 'Araneae', family, genus, NULL, false, false, 5
+                FROM read_csv('{path}', header = true, all_varchar = true) WHERE coalesce(name, '') <> ''""")
+
+
 def load_wcvp(con, path):
     """Kew WCVP: vascular plants native to India; endemic_india from Kew's distribution data."""
     con.sql(f"""INSERT INTO names_in SELECT 'WCVP', binomial(species), NULL, 'Plantae', 'Tracheophyta', NULL, NULL,
@@ -656,7 +670,7 @@ def to_match(con, cache):
             SELECT name, CASE WHEN label = 'rg' THEN 0 ELSE 1 END AS prio FROM evidence
             WHERE key IS NULL AND source = 'iNaturalist'
             UNION ALL SELECT name, CASE source WHEN 'WCVP' THEN 2 ELSE 3 END FROM names_in
-            WHERE key IS NULL AND source IN ('WCVP', 'BSI', 'Lichens', 'Bryophytes')
+            WHERE key IS NULL AND source IN ('WCVP', 'BSI', 'Lichens', 'Bryophytes', 'Spiders')
             -- Names that count for a species but list nothing: GloBI's with a record in India, BOLD's from India.
             UNION ALL SELECT name, 4 FROM globi WHERE india UNION ALL SELECT name, 4 FROM bold
             -- The bird bibliography's tags mix places and topics with names: only a tag with a bird genus.
@@ -2000,6 +2014,10 @@ def build(con, paths, out: Path, meta, districts_path, inputs, cache=None, s3=No
         load_bryophytes(con, inputs["bryophytes"])
     else:
         notes.append("The bryophyte checklist of India was not found: mosses and liverworts are listed only from records.")
+    if inputs.get("spiders"):
+        load_spiders(con, inputs["spiders"])
+    else:
+        notes.append("The Araneae of India checklist was not found: spiders are listed only from records and ZSI.")
     if inputs.get("bsi_monographs"):
         load_bsi(con, inputs["bsi_monographs"])   # BSI's regional and family books on lichens, algae and fungi
     if inputs.get("bsi"):
@@ -2137,7 +2155,7 @@ def fingerprint(paths, inputs, cache, extra=None, code=None):
     gives the same files."""
     h = hashlib.sha256(json.dumps(extra, sort_keys=True).encode())
     for p in [*paths.values(), *(inputs.get(k) for k in ("zsi", "wcvp", "bsi", "bsi_monographs", "globi", "globi_edges", "soib", "ebird_india", "lichens",
-                                                     "bryophytes", "zotero", "evidence", "bold", "iucn_detail", "pictures", "wcvp_ranges", "griis", "reptiledb", "inat_names",
+                                                     "bryophytes", "spiders", "zotero", "evidence", "bold", "iucn_detail", "pictures", "wcvp_ranges", "griis", "reptiledb", "inat_names",
                                                      "world")),
               *(inputs.get("described") or {}).values()]:
         h.update((sha256(p) if isinstance(p, Path) and p.exists() else "-").encode())
@@ -2217,7 +2235,7 @@ def run(a):
     inputs = {"zsi": zsi_input(s3), "wcvp": wcvp_input(s3), "bsi": bsi_input(s3), "globi": globi_input(s3), "globi_edges": globi_edges_input(s3),
               "soib": soib.refresh(http, s3, CACHE / "soib"), "ebird_india": ebird_india.refresh(http, s3, CACHE / "ebird"),
               "lichens": lichens_input(s3),
-              "bryophytes": bryophytes_input(s3), "zotero": zotero_input_refreshed(http, s3),
+              "bryophytes": bryophytes_input(s3), "spiders": spiders_input(s3), "zotero": zotero_input_refreshed(http, s3),
               "iucn_detail": iucn_detail_input(s3),
               "bsi_monographs": bsi_monographs_input(s3), "wcvp_ranges": wcvp_ranges_input(s3),
               "griis": griis.refresh(http, s3, CACHE / "griis"),
