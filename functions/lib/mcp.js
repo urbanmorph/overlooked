@@ -571,7 +571,7 @@ async function findSpecies(env, S, a) {
     const common = r.length > F.latin, latin = common ? r[F.latin] : r[F.name];
     const id = r[F.key] || 'n:' + latin;
     const s = by.get(id) || { key: r[F.key] || null, name: latin, english: null, group: S.groups[r[F.group]],
-      iucn: S.iucn[r[F.iucn]], status: M.status(r[F.status]), described: r[F.year], url: url(r[F.key], latin), exact: false };
+      iucn: S.iucn[r[F.iucn]], status: M.statusName(r[F.status], r[F.labels]), described: r[F.year], url: url(r[F.key], latin), exact: false };
     if (common && !s.english) s.english = r[F.name];
     s.exact ||= plain(r[F.name]) === q;
     by.set(id, s);
@@ -601,7 +601,7 @@ async function getSpecies(env, S, a) {
   const prov = new Map(S.provinces.map(p => [p[0], p[1]]));
   return {
     key, name, english, group: S.groups[gi], family: family || null, order: order || null, suborder: suborder || null,
-    status: M.status(status), open_record: status === 1,
+    status: M.statusName(status, labels), open_record: status === 1,
     iucn: { category: S.iucn[iucn], year: iucnYear ?? null, doi: iucnDoi ?? null, trend: iucnTrend ?? null },
     endemic: M.endemic(labels),
     endemic_marked_by: endemicBy ?? null,

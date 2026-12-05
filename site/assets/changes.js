@@ -1,13 +1,14 @@
 // What changed since the previous weekly list, from the master list (layers/master/<period>/changes.json).
 
-import { getJSON, fmt, esc, $, showLoadError, periodName, stateOptions, speciesName, fillEnglish } from './common.js?v=fcc2afe386';
-import { MEASURES, series, geometry, nearest, tile, signed } from './trend.js?v=3cc59669c8';
+import { getJSON, fmt, esc, $, showLoadError, periodName, stateOptions, speciesName, fillEnglish } from './common.js?v=8b3f934bb5';
+import { MEASURES, series, geometry, nearest, tile, signed } from './trend.js?v=ed56c632a8';
 
 const KINDS = [
   ['observed', 'First open record', 'First open record in India', 'var(--accent)'],
   ['state', 'In a new state', 'First open record in a state', 'var(--blue)'],
   ['documented', 'Added to the list', 'Added to the list', 'var(--ink-2)'],
   ['dropped', 'Off the list', 'No longer on the list', '#6B7771'],
+  ['held', 'Held back', 'Held back: records need a check', '#7A5A12'],
   ['iucn', 'IUCN category', 'IUCN Red List category changed', 'var(--quiet)'],
 ];
 const KIND = Object.fromEntries(KINDS.map(([k, chip, label, dot]) => [k, { chip, label, dot }]));
@@ -109,6 +110,7 @@ try {
       if (r.kind === 'observed') return `First open record in India${r.states.length ? `, in ${names(r.states)}` : ''}.${src}`;
       if (r.kind === 'state') return `First open record in ${names(r.states)}.${src}`;
       if (r.kind === 'documented') return `Added to the list.${src}`;
+      if (r.kind === 'held') return 'Held back: its only evidence from India is thin, and its other records are far from India. A confirmed record from India brings it back.';
       if (r.kind === 'iucn') return r.extra?.[0] ? `IUCN Red List category was ${r.extra[0]}, now ${r.extra[1]}.` : `First IUCN Red List category: ${r.extra?.[1]}.`;
       return 'No longer on the list. The name changed, a source merged it with another species, or its records are not from India.';
     };

@@ -1,4 +1,4 @@
-import { snapshot, getJSON, fmt, esc, $, monthName, showDevBanner, showLoadError } from './common.js?v=fcc2afe386';
+import { snapshot, getJSON, fmt, esc, $, monthName, showDevBanner, showLoadError } from './common.js?v=8b3f934bb5';
 
 const QUERY = {
   ledger_cube: 'Species at each place, first and latest year',

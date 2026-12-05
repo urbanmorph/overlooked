@@ -2,7 +2,7 @@
 // unlocated.json (records that cannot go in a district) and unresolved.json (records not named to species) are in the GBIF
 // snapshot. The section follows the chosen state and group.
 
-import { getJSON, fmt, esc, $, speciesName, fillEnglish } from './common.js?v=fcc2afe386';
+import { getJSON, fmt, esc, $, speciesName, speciesInline, fillEnglish } from './common.js?v=8b3f934bb5';
 
 const HOLDERS = 10, ONLY = 20;
 const PROBLEM = { none: 'have no coordinates', coarse: 'have coordinates uncertain by more than 25 km', issue: 'have coordinates that GBIF marks as possibly wrong' };
@@ -60,4 +60,30 @@ export async function fixSection(snap) {
     if (only.length) master().then(m => fillEnglish($('#fix-only'), getJSON, m.base, m.S)).catch(() => {});
   }
   return { paint };
+}
+
+// The one line of evidence of a flagged species (review/held.json): a kind of record, or a listing source.
+const LINE = { obs: ['observation', 'observations'], sp: ['specimen record', 'specimen records'], dna: ['DNA record', 'DNA records'],
+  pap: ['record from a paper', 'records from papers'], mo: ['machine observation', 'machine observations'],
+  oc: ['record of a kind not given', 'records of a kind not given'] };
+
+// AI suggestions for a held species' photos (layers/shortlist/<run>/held.json: [[observation id, [names]]]): the
+// names in order, each with a link to its observation, where a person decides.
+function suggestHTML(ai) {
+  if (!ai?.length) return '';
+  return `<details class="held-ai"><summary>AI suggestions for ${fmt(ai.length)} ${ai.length === 1 ? 'photo' : 'photos'}</summary>
+    <p class="note">A model's guesses from Indian species, not an identification. Check the photo and identify it on iNaturalist.</p>
+    <ul>${ai.map(([id, names]) => `<li><a href="https://www.inaturalist.org/observations/${encodeURIComponent(id)}" target="_blank" rel="noopener">Observation ${esc(String(id))}</a>: ${names.map(n => speciesInline(n)).join(', ')}</li>`).join('')}</ul></details>`;
+}
+
+// A species the evidence rule flags (review/held.json row: key, name, group index, still counted, records from India,
+// records outside India, its one line of evidence), as a table row of the "Species held back" section; ai: its AI
+// suggestions, when there are some.
+export function heldRowHTML([key, name, gi, counted, india, outside, line], groups, ai) {
+  const [one, many] = LINE[line] || ['record', 'records'];
+  const listed = line && !LINE[line] ? `Listed by ${esc(line)}. ` : '';
+  const from = listed + (india === 0 ? 'No record from India' : `${fmt(india)} ${india === 1 ? one : many} from India`);
+  return `<tr><td>${speciesName(key, name)}</td><td>${esc(groups[gi] || '')}</td>
+    <td>${from}. ${fmt(outside)} records elsewhere, none near India.${suggestHTML(ai)}</td>
+    <td>${counted ? 'Still counted: a source gives it for India' : '<b>Held back</b>'}</td></tr>`;
 }

@@ -24,8 +24,8 @@
 <link rel="stylesheet" href="/assets/style.css?v=b543447a49">
 <!-- /part:head -->
 <script>window.early = Object.fromEntries(['latest.json', 'layers/master/latest.json'].map(p => [p, fetch('/data/' + p)]));</script>
-<link rel="modulepreload" href="/assets/common.js?v=fcc2afe386">
-<script type="module" src="/assets/fixpage.js?v=884c6a351f"></script>
+<link rel="modulepreload" href="/assets/common.js?v=8b3f934bb5">
+<script type="module" src="/assets/fixpage.js?v=094f6ae15e"></script>
 </head>
 <body>
 <!-- part:noscript -->
@@ -92,6 +92,14 @@
     <p class="note" id="names-none" hidden>No name to check has these words.</p>
     <ol class="review" id="names-list"></ol>
     <button class="b" type="button" id="names-more" hidden>Show more</button>
+  </section>
+
+  <section class="card pad" id="held" aria-labelledby="held-h" style="margin-top:24px" hidden>
+    <h2 id="held-h" style="font-size:20px">Species held back: records need a check</h2>
+    <p style="margin:4px 0 8px">For people who know a group, and for the publishers of the records. Each species here has one kind of record from India, with 2 records or fewer. GBIF has 20 or more records of it from other countries, and none from the countries near India. So a record from India may give the wrong species or the wrong country. A species that no source gives for India is held back from the India counts. When someone confirms a record of it from India, it comes back. A species that a checklist lists, or that a source marks endemic to India, stays counted. We tested the rule on spiders, reptiles, orchids, birds and molluscs: it held back about 1 in 8 of the species that no checklist lists, and caught about 1 in 1,400 of the species that a checklist lists. Open a species for links to its records. For a species known from India only by photos, a model suggests the Indian species each photo may show. It is a guess, not an identification: check the photo and identify it on iNaturalist.</p>
+    <p class="note" id="held-sub" style="margin:0 0 12px"></p>
+    <div class="tablebox"><table class="sp-table"><thead><tr><th>Species</th><th>Group</th><th>Records</th><th>In the counts</th></tr></thead><tbody id="held-list"></tbody></table></div>
+    <button class="b" type="button" id="held-more" hidden>Show more</button>
   </section>
 </main>
 

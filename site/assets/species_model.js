@@ -78,6 +78,9 @@ function positions(names) {
   return new Proxy(at, { get: (o, f) => { if (typeof f === 'string' && !(f in o)) throw new Error(`no field "${String(f)}" in this row`); return o[f]; } });
 }
 
+/** The status words of a species the evidence rule holds back (pipeline/world.py). */
+export const HELD = 'Held back: records need a check';
+
 /** The reader of one list (its summary.json S): field positions of each row (m.g.status: the position of the status in
  *  a g row), m.read(kind, row) for a row as an object, and the list's words and rules. */
 export function model(S) {
@@ -85,6 +88,7 @@ export function model(S) {
   const m = Object.fromEntries(Object.entries(S.fields).map(([kind, names]) => [kind, positions(names)]));
   const threatened = new Set(S.threatened), endBit = (S.labels || []).findIndex(l => l.code === 'end');
   const intBit = (S.labels || []).findIndex(l => l.code === 'int');   // introduced in India (GRIIS India)
+  const heldBit = (S.labels || []).findIndex(l => l.code === 'frc');   // records need a check (pipeline/world.py)
   const threatenedIdx = (S.iucn || []).map(c => threatened.has(c));
   return {
     ...m,
@@ -97,6 +101,8 @@ export function model(S) {
     endBit,
     intBit,
     endemic: labels => endBit >= 0 && bit(labels, endBit),
+    // The status words, with those of a species the evidence rule holds back (status 2 with the label frc).
+    statusName: (status, labels) => (status === 2 && heldBit >= 0 && bit(labels, heldBit) ? HELD : S.status[status]),
   };
 }
 

@@ -68,6 +68,14 @@ test('model: the words and the rules for status, IUCN, threatened and endemic, f
   assert.equal(model({ ...S, labels: [{ code: 'rg' }] }).endemic(0b10), false);   // a list with no endemic label
 });
 
+test('model: a species the evidence rule holds back has its own status words, from its label', () => {
+  const m = model({ ...S, labels: [{ code: 'rg' }, { code: 'end' }, { code: 'frc' }] });
+  assert.equal(m.statusName(2, 0b100), 'Held back: records need a check');
+  assert.equal(m.statusName(2, 0), m.status(2));       // a name that waits
+  assert.equal(m.statusName(1, 0b100), m.status(1));   // still counted: a source gives it for India
+  assert.equal(model(S).statusName(2, 0b100), model(S).status(2));   // a list before the rule
+});
+
 test('model: a list without field names cannot be read, so no page reads a field by a guessed position', () => {
   assert.throws(() => model({ ...S, fields: undefined }), /fields/);
 });

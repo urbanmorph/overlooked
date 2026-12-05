@@ -77,6 +77,8 @@ def train_lr(x, y, n_classes, wd):
             qs = (torch.from_numpy(q).float().to(DEVICE) - mu) / sd
             return lin(qs).cpu().numpy().astype(np.float64)
 
+    with torch.no_grad():  # kept so weights.py can save the fitted model
+        logits.params = tuple(t.cpu().numpy() for t in (mu, sd, lin.weight, lin.bias))
     return logits
 
 

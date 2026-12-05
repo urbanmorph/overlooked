@@ -5,13 +5,13 @@
 // With no filter the figures come from summary.json; with filters (year described, sources, status, IUCN,
 // labels) they are counted from the group files, so the map, cards and list always show the same species.
 
-import { getJSON, snapshot, fmt, esc, $, bit, tags, showLoadError, sumGroups, nameMatches, setParams, speciesName, speciesInline, iucnBadge, model, slug, speciesPath } from './common.js?v=fcc2afe386';
-import { drawMap, legendHTML } from './map.js?v=3d68aca4cc';
-import { signed } from './trend.js?v=3cc59669c8';
-import { knowledge, segmentChanges } from './funnel.js?v=14c35d469b';
-import { redlist } from './redlist.js?v=0e992ef47d';
-import { gaps, gapAbsent } from './gaps.js?v=e98202eee5';
-import { groupShares, pyramidHTML, pyramidKey, shareState } from './web.js?v=2bf0863a49';
+import { getJSON, snapshot, fmt, esc, $, bit, tags, showLoadError, sumGroups, nameMatches, setParams, speciesName, speciesInline, iucnBadge, model, slug, speciesPath } from './common.js?v=8b3f934bb5';
+import { drawMap, legendHTML } from './map.js?v=72d13e04f8';
+import { signed } from './trend.js?v=ed56c632a8';
+import { knowledge, segmentChanges } from './funnel.js?v=819b11956e';
+import { redlist } from './redlist.js?v=2a5fb79513';
+import { gaps, gapAbsent } from './gaps.js?v=dc77bfd494';
+import { groupShares, pyramidHTML, pyramidKey, shareState } from './web.js?v=d6024111a8';
 import { CATS } from './cats.js?v=7d886060d4';
 
 const VIEW_TEXT = {
@@ -570,7 +570,8 @@ try {
       if (nameMatches(r[f.name], q, english) && !seen.has(latin) && passesWith(r[f.sources], r[f.status], r[f.iucn], r[f.labels], r[f.year])) {
         seen.add(latin);
         const key = r[f.key], gi = r[f.group], status = r[f.status];
-        hits.push({ html: `${speciesInline(latin, english ? r[f.name] : null)} ${iucnBadge(S.iucn[r[f.iucn]])}`, kind: `${esc(M.status(status))} · ${esc(S.groups[gi])}`,
+        const word = M.statusName(status, r[f.labels]);   // a held species has its own words
+        hits.push({ html: `${speciesInline(latin, english ? r[f.name] : null)} ${iucnBadge(S.iucn[r[f.iucn]])}`, kind: `${esc(word)} · ${esc(S.groups[gi])}`,
           go: () => (key ? location.assign(speciesPath(key, latin)) : showName(latin, gi, status)) });
       }
     }

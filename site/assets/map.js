@@ -1,6 +1,6 @@
 // District map: pre-simplified SVG paths coloured by a value per district. No map library.
 
-import { esc, fmt } from './common.js?v=fcc2afe386';
+import { esc, fmt } from './common.js?v=8b3f934bb5';
 
 const RAMP = ['--q0', '--q1', '--q2', '--q3', '--q4'];
 let maps = 0;   // each map's own id, for its inset

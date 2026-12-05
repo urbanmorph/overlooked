@@ -2,11 +2,11 @@
 // is known; where it is (district map) beside when (GBIF records by decade) and its numbers; who it interacts with
 // (GloBI); its relatives in the family on a time axis; then the details: status, sources, labels, evidence, links.
 
-import { snapshot, getJSON, fmt, esc, $, bit, tags, showDevBanner, sourceLine, showLoadError, safeHref, iucnBadge, model, speciesTitle, speciesText, shardOf, speciesPath } from './common.js?v=fcc2afe386';
-import { drawMap } from './map.js?v=3d68aca4cc';
-import { gbifKeyOf, gbifIndiaLinks, gbifNameSearch, nextSteps } from './links.js?v=91a54857a5';
-import { barcodeText, countText, localNames, shortlistLink } from './evidence.js?v=daae257238';
-import { VERBS, gapStates, glyphSVG, groupShares, pyramidHTML, pyramidKey, rangeView, relatives, tree, whereFill, whereText } from './web.js?v=2bf0863a49';
+import { snapshot, getJSON, fmt, esc, $, bit, tags, showDevBanner, sourceLine, showLoadError, safeHref, iucnBadge, model, speciesTitle, speciesText, shardOf, speciesPath } from './common.js?v=8b3f934bb5';
+import { drawMap } from './map.js?v=72d13e04f8';
+import { gbifKeyOf, gbifIndiaLinks, gbifNameSearch, nextSteps, statusWords } from './links.js?v=6117c06dcd';
+import { barcodeText, countText, localNames, shortlistLink } from './evidence.js?v=ee5b89255d';
+import { VERBS, gapStates, glyphSVG, groupShares, pyramidHTML, pyramidKey, rangeView, relatives, tree, whereFill, whereText } from './web.js?v=d6024111a8';
 
 // What each status (summary.json status, species_model.js) means, in a sentence.
 const STATUS_TEXT = [
@@ -160,9 +160,11 @@ try {
   $('#photo').hidden = pic === undefined;   // a list with no pictures yet: give up the held slot
   const author = (authority || '').replace(/,?\s*\d{4}\)?\s*$/, m => (m.endsWith(')') ? ')' : ''));
   const trendWord = ['Increasing', 'Stable', 'Decreasing'].includes(iucnTrend) ? `population ${iucnTrend.toLowerCase()} · ` : '';
+  const held = statusWords(status, codes);   // held back by the evidence rule: its own words
+  const statusTitle = M.statusName(status, labels);
   $('#pills').innerHTML = [
     `<span class="sp-pill">${glyphSVG(gaps.map(g => g.state), 26)} ${nKnown} of 7 known</span>`,
-    `<span class="sp-pill"><b>${esc(M.status(status))}</b></span>`,
+    `<span class="sp-pill"><b>${esc(statusTitle)}</b></span>`,
     cat && cat !== 'NE' ? `<span class="sp-pill"><b>IUCN ${esc(cat)}</b> <span>${esc(trendWord)}${iucnYear ? `assessed ${iucnYear}` : ''}</span></span>`
       : '<span class="sp-pill">Not assessed by IUCN</span>',
     year ? `<span class="sp-pill"><b>Described</b> <a href="/?described=${year}-${year}">${year}</a>${author ? ` by ${esc(author)}` : ''}</span>` : '',
@@ -315,7 +317,7 @@ try {
 
   // Details: status, the evidence behind it, sources and labels, and the next step a person can take.
   const chips = (mask, names) => tags(mask, names) || '<span class="muted">–</span>';
-  $('#status').innerHTML = `<h2 style="font-size:18px">${esc(M.status(status))}</h2><p class="note" style="margin:4px 0 12px">${STATUS_TEXT[status]}</p>
+  $('#status').innerHTML = `<h2 style="font-size:18px">${esc(statusTitle)}</h2><p class="note" style="margin:4px 0 12px">${held ? esc(held.text) : STATUS_TEXT[status]}</p>
     <dl class="stats">
       <dt>Area of occupancy</dt><dd>${cells == null ? '<span class="muted">Not counted yet</span>'
         : `${fmt(4 * cells)} km² <span class="muted">· ${fmt(cells)} ${cells === 1 ? 'cell' : 'cells'} of 2 × 2 km with an open record placed in India</span>`}</dd>

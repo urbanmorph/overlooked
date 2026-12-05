@@ -1,7 +1,7 @@
 // Tests for the action links on the species page (site/assets/links.js). Run: node --test tests/links.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gbifKeyOf, gbifIndiaLinks, gbifNameSearch, nextSteps } from '../site/assets/links.js';
+import { gbifKeyOf, gbifIndiaLinks, gbifNameSearch, nextSteps, statusWords } from '../site/assets/links.js';
 
 test('GBIF key only for an exact match of the name', () => {
   assert.equal(gbifKeyOf({ matchType: 'EXACT', usageKey: 5 }), 5);
@@ -76,4 +76,22 @@ test('one observation waits, several wait', () => {
 
 test('GBIF name search uses the site-wide search: species/search ignores q and lists every taxon', () => {
   assert.equal(gbifNameSearch('Tyto novaehollandiae'), 'https://www.gbif.org/search?q=Tyto%20novaehollandiae');
+});
+
+test('records need a check: held back until a record is confirmed, or still counted because a source lists it', () => {
+  const held = steps({ status: 2, codes: new Set(['sp', 'frc']) });
+  assert.match(held[0].text, /held back/i);
+  assert.match(held[0].text, /comes back/);
+  assert.ok(held[0].links.some(l => l.href === 'https://www.gbif.org/occurrence/search?country=IN&taxon_key=5'));
+  assert.ok(held[0].links.some(l => l.href === 'https://www.inaturalist.org/observations?place_id=6681&taxon_name=Aus%20bus&verifiable=any'));
+  const kept = steps({ status: 0, codes: new Set(['chk', 'frc']) });
+  assert.ok(kept.some(s => /still counted/.test(s.text)));
+  assert.ok(!texts({ status: 1 }).includes('records need a check'));
+});
+
+test('the status words for a held species are its own, not those of a name that waits', () => {
+  assert.equal(statusWords(2, new Set(['frc'])).title, 'Held back: records need a check');
+  assert.match(statusWords(2, new Set(['frc'])).text, /far from India/);
+  assert.equal(statusWords(2, new Set()), null);
+  assert.equal(statusWords(1, new Set(['frc'])), null);   // counted: the usual words, with the step
 });

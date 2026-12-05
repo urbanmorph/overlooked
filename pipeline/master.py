@@ -77,6 +77,7 @@ from pipeline import (
     soib,
     unlocated,
     util,
+    world,
 )
 from pipeline.boundaries import title
 from pipeline.gbif import NEW_SPECIES_FROM
@@ -127,7 +128,12 @@ LABELS = [
     ("lfl", "Records with coordinates that GBIF marks as possibly wrong", "other"),
     ("lgo", "Only GBIF records with no exact location", "other"),
     ("int", "Introduced in India (GRIIS India)", "other"),
+    # pipeline/world.py: one thin line of evidence from India, many records elsewhere, none nearby (issue #28).
+    ("frc", "Records need a check: one line of evidence from India, and many records only far away", "other"),
 ]
+# Sources that give a species for India by listing it: a species on one of them is never held back by the evidence
+# rule (world.RULE), nor is one a source marks endemic to India.
+LIST_SOURCES = ("ZSI", "BSI", "WCVP", "Plazi", "Lichens", "Bryophytes")
 # Query L: why a record cannot go in a district.
 PROBLEM_LABEL = {"none": "lnc", "coarse": "lco", "issue": "lfl"}
 CODES = [c for c, _, _ in LABELS]
@@ -323,6 +329,18 @@ def pictures_input(http, s3, prev):
         return r2.fetch(s3, pictures.R2_DIR + pictures.TABLE, CACHE / "pictures.parquet")
 
 
+WORLD_MINUTES = 30   # GBIF requests for records outside India at most this long per run; the next run continues
+
+
+def world_input(http, s3):
+    """pipeline/world.py's table, after asking the species the last build wanted: refreshed, else R2's last copy."""
+    try:
+        return world.refresh(http, s3, deadline=time.monotonic() + WORLD_MINUTES * 60)
+    except Exception as e:  # noqa: BLE001 - any failure: the last table
+        print(f"world: not refreshed ({e}); using the copy in R2", flush=True)
+        return r2.fetch(s3, world.R2_DIR + "world.parquet", CACHE / "world.parquet")
+
+
 def bsi_input(s3):
     return BSI_LOCAL if BSI_LOCAL.exists() else r2.fetch(s3, "cache/bsi/bsi_checklist.csv", CACHE / "bsi_checklist.csv")
 
@@ -391,6 +409,8 @@ def start(con):
     con.sql("CREATE OR REPLACE TABLE inat_wait (name VARCHAR, raw VARCHAR, state_lgd INTEGER, taxon BIGINT, n BIGINT)")
     con.sql("CREATE OR REPLACE TABLE inat_genus (genus VARCHAR, state_lgd INTEGER, taxon BIGINT, n BIGINT, iconic VARCHAR)")
     con.sql("CREATE OR REPLACE TABLE ns_info (name VARCHAR, year INTEGER, paper VARCHAR)")
+    con.sql("CREATE OR REPLACE TABLE inat_rg (name VARCHAR, n BIGINT)")   # research-grade observations in India
+    con.sql("CREATE OR REPLACE TABLE gbif_n (key VARCHAR, n BIGINT)")     # GBIF records from India
     for t in ("col_year (id VARCHAR", "zsi_year (name VARCHAR", "wcvp_year (name VARCHAR"):
         con.sql(f"CREATE OR REPLACE TABLE {t}, year INTEGER, authority VARCHAR)")
 
@@ -417,6 +437,7 @@ def load_gbif(con, paths):
                 {'wild_last_year' if 'wild_records' in cols else 'last_year'}
                 FROM '{paths["ledger"]}' WHERE state_lgd IS NOT NULL""")
     con.sql(f"""INSERT INTO alias SELECT name, species_key, name, 0 FROM '{paths["species"]}'""")
+    con.sql(f"""INSERT INTO gbif_n SELECT species_key, sum(n_records) FROM '{paths["species_decade"]}' GROUP BY 1""")
     # DNA only, where the ledger knows which records are DNA sequences (snapshots built after that column was added).
     dna_sql = (f"""SELECT species_key AS key FROM '{paths["ledger"]}' GROUP BY 1
                    HAVING max(last_year_not_dna) IS NULL AND max(last_year) IS NOT NULL"""
@@ -446,6 +467,7 @@ def load_gbif(con, paths):
                    false, false, 1 FROM unl""")
         con.sql(f"""INSERT INTO evidence SELECT DISTINCT 'GBIF', NULL, species_key, state_lgd,
                     CASE basis {basis} ELSE 'oc' END, true, false, last_year FROM unl""")
+        con.sql("INSERT INTO gbif_n SELECT species_key, sum(n_records) FROM unl GROUP BY 1")
         problem = " ".join(f"WHEN '{p}' THEN '{c}'" for p, c in PROBLEM_LABEL.items())
         con.sql(f"""INSERT INTO evidence SELECT DISTINCT 'GBIF', NULL, species_key, NULL, CASE problem {problem} END,
                     true, false, NULL FROM unl""")
@@ -537,6 +559,8 @@ def load_inat(con, doc):
                 if quality == "needs_id":
                     wait.append([name, state, taxon, n])
     insert(con, "inat_wait", "SELECT binomial(n), n, s::INTEGER, t::BIGINT, c::BIGINT", ["n", "s", "t", "c"], wait)
+    insert(con, "inat_rg", "SELECT binomial(n), c::BIGINT", ["n", "c"],
+           [[name, n] for _, name, _, n in doc["lists"].get("india", {}).get("research", [])])
     insert(con, "evidence", "SELECT 'iNaturalist', binomial(n), NULL, s::INTEGER, l, r, true, NULL",
            ["n", "s", "l", "r"], rows)
     insert(con, "names_in", """SELECT 'iNaturalist', binomial(n), NULL, k::VARCHAR, p::VARCHAR, c::VARCHAR, NULL, NULL,
@@ -741,6 +765,8 @@ def apply_overrides(con, path=OVERRIDES):
         con.sql(f"""DELETE FROM {t} WHERE key IN (SELECT "from" FROM overrides WHERE kind = 'key')
                     AND key IN (SELECT o."from" FROM overrides o WHERE o.kind = 'key' AND o.to_key IN (SELECT key FROM {t}))""")
         con.sql(f"""UPDATE {t} SET key = o.to_key FROM overrides o WHERE o.kind = 'key' AND {t}.key = o."from" """)
+    # The record counts move with the records (summed by key later: evidence_lines).
+    con.sql("""UPDATE gbif_n SET key = o.to_key FROM overrides o WHERE o.kind = 'key' AND gbif_n.key = o."from" """)
     return value(con, "SELECT count(*) FROM overrides")
 
 
@@ -925,6 +951,39 @@ def place_rules(con, ledger, districts_path, ranges=None, regions=REGIONS):
                                  AND NOT kew_out(g.known, g.native, g.introduced, g.near, r.tdwg))""")
 
 
+def evidence_lines(con):
+    """id_lines: per species, its lines of evidence from India (each listing source; open observations, iNaturalist's
+    and others' as one line, as GBIF does not tell them apart here; each other kind of record), its records from India
+    (GBIF's, else iNaturalist research grade, the larger) and whether a listing source gives it."""
+    kinds = ", ".join(f"'{c}'" for c in ("rg", "ho", "sp", "pap", "dna", "mo", "oc"))
+    con.sql(f"""
+        CREATE OR REPLACE TABLE id_lines AS
+        WITH l AS (SELECT id, source AS line FROM names_in_r WHERE source IN {LIST_SOURCES}
+                   UNION SELECT id, CASE WHEN label IN ('rg', 'ho') THEN 'obs' ELSE label END FROM evidence_r
+                         WHERE observed AND label IN ({kinds})),
+        g AS (SELECT key AS id, sum(n) AS n FROM gbif_n GROUP BY 1),
+        r AS (SELECT n.id, max(r.n) AS n FROM id_names n JOIN inat_rg r USING (name) GROUP BY n.id)
+        SELECT i.id, count(DISTINCT l.line) AS lines, min(l.line) AS line,
+               greatest(coalesce(any_value(g.n), 0), coalesce(any_value(r.n), 0)) AS india,
+               coalesce(bool_or(l.line IN {LIST_SOURCES}), false) AS listed_by
+        FROM ids i LEFT JOIN l USING (id) LEFT JOIN g USING (id) LEFT JOIN r USING (id) GROUP BY i.id
+    """)
+
+
+def world_table(con, world_input, want, notes):
+    """Table world (key, outside, near): records outside India and nearby (pipeline/world.py; world_input: its path,
+    or None). want(keys), when given, keeps the species the rule could hold (id_lines) for the next run to ask: first the
+    ones no listing source gives (the rule takes them off the counts), then the rest (the rule only labels them)."""
+    if want:
+        want([k for (k,) in con.sql(f"""SELECT id FROM id_lines WHERE NOT starts_with(id, 'n:') AND {world.CANDIDATE}
+                                        ORDER BY listed_by, id""").fetchall()])
+    if world_input:
+        con.sql(f"CREATE OR REPLACE TABLE world AS SELECT key, outside, near FROM '{world_input}'")
+    else:
+        con.sql("CREATE OR REPLACE TABLE world (key VARCHAR, outside BIGINT, near BIGINT)")
+        notes.append("Records outside India were not read: no species is held back by the evidence rule.")
+
+
 def flags(con):
     """Creates tables master (one row per species) and master_state (one row per species x state)."""
     sub = squamata_suborders()
@@ -993,6 +1052,14 @@ def flags(con):
         SELECT id, list(DISTINCT source ORDER BY CASE source {SOURCE_ORDER} ELSE {len(SOURCES)} END, source) AS by
         FROM m GROUP BY id
     """)
+    # The evidence rule (pipeline/world.py): flagged species; held when no source gives it for India (a listing or
+    # an endemic mark).
+    con.sql(f"""
+        CREATE OR REPLACE TABLE id_held AS
+        SELECT id, NOT (listed_by OR id IN (SELECT id FROM id_endemic)) AS held, india, outside, line
+        FROM id_lines JOIN world ON world.key = id_lines.id
+        WHERE {world.RULE}
+    """)
     con.sql(f"""
         CREATE OR REPLACE TABLE id_labels AS
         WITH l AS (
@@ -1010,6 +1077,7 @@ def flags(con):
             UNION SELECT id, 'nm' FROM ids WHERE starts_with(id, 'n:')
             -- Introduced in India: GRIIS India lists the species under one of its names (a flag, not a filter).
             UNION SELECT n.id, 'int' FROM id_names n JOIN griis_names g ON g.name = n.name
+            UNION SELECT id, 'frc' FROM id_held
             UNION SELECT id, 'do' FROM id_flags
                   WHERE observed AND NOT list_has_any(ev_labels, ['rg', 'nid'])
                     AND (ev_labels = ['dna'] OR (id IN (SELECT key FROM ledger_dna_only)
@@ -1040,8 +1108,10 @@ def flags(con):
                CASE WHEN getvariable('zones_measured') THEN coalesce(gz.provinces, []) END AS provinces,
                list_position({GROUPS!r}, i.grp) - 1 AS gi,
                s.sources, s.sources_mask, f.observed,
-               -- 0: on the list, no open record yet; 1: an open record; 2: not on the list, a name that waits.
-               CASE WHEN NOT f.listed THEN 2 WHEN f.observed THEN 1 ELSE 0 END AS status,
+               -- 0: on the list, no open record yet; 1: an open record; 2: not on the list, a name that waits (or
+               -- held back by the evidence rule until a record is confirmed).
+               CASE WHEN NOT f.listed OR i.id IN (SELECT id FROM id_held WHERE held) THEN 2
+                    WHEN f.observed THEN 1 ELSE 0 END AS status,
                coalesce(c.iucn, 'NE') AS iucn, CASE coalesce(c.iucn, 'NE') {cat_idx} END AS iucn_i, c.iucn_year, c.iucn_doi,
                gl.partners, coalesce(gl.interactions_india, false) AS interactions_india,
                i.id IN (SELECT key FROM ledger_trait) AS traits, so.trend_known, it.iucn_trend, gp.places_precise, gp.cells_2km,
@@ -1506,6 +1576,16 @@ def review_names(con, cache, out: Path, ebird=frozenset(), iucn_detail=None):
     return name_review.review_file(rows, cache, out, names, soib | set(ebird), iucn, common)
 
 
+def held_file(con, out: Path):
+    """review/held.json for Records to fix: the species the evidence rule flags (pipeline/world.py), held back from
+    the counts or not. rows: [key, name, group index, still counted (a source gives it for India), records from India,
+    records outside India, its one line of evidence (obs: observations; else a label code or a listing source; null:
+    none)], held ones first, then by group and name."""
+    rows = con.sql("""SELECT m.key, m.name, m.gi, NOT h.held, h.india, h.outside, h.line FROM id_held h JOIN master m USING (id)
+                      WHERE m.key IS NOT NULL ORDER BY h.held DESC, m.gi, m.name""").fetchall()
+    dump({"rows": [list(r) for r in rows]}, out / "review" / "held.json")
+
+
 def site_files(con, out: Path, meta, districts_path, notes, places=None, coarse=None):
     """summary.json, g/<gi>.json, w/<gi>.json, search/<p>.json and search/places.json (format agreed with the site).
     The English common names (table pics, pipeline/pictures.py): a species is also in the search file of each word of
@@ -1563,7 +1643,8 @@ def site_files(con, out: Path, meta, districts_path, notes, places=None, coarse=
     # India: a sequence or sample on GBIF, or a BOLD barcode); the other five come from the counts above.
     year_known, dna_known = [0] * n, [0] * n
     for gi, u, d, s, ia, ii, tr, tk, ni, pa, yk, dk, *rest in con.sql(f"""
-            SELECT gi, count(*) FILTER (WHERE status = 2), count(*) FILTER (WHERE status < 2 AND year >= {since}),
+            SELECT gi, count(*) FILTER (WHERE status = 2 AND NOT list_contains(labels, 'frc')),   -- names that wait
+                   count(*) FILTER (WHERE status < 2 AND year >= {since}),
                    count(*) FILTER (WHERE status < 2 AND list_contains(labels, 'dna')),
                    count(*) FILTER (WHERE status < 2 AND partners IS NOT NULL),
                    count(*) FILTER (WHERE status < 2 AND interactions_india),
@@ -1660,7 +1741,7 @@ def site_files(con, out: Path, meta, districts_path, notes, places=None, coarse=
 
 # ---------------------------------------------------------------- changes since the previous list
 
-CHANGE_KINDS = ("observed", "state", "documented", "dropped", "iucn")
+CHANGE_KINDS = ("observed", "state", "documented", "dropped", "iucn", "held")
 
 
 def previous_list(con, parquet):
@@ -1682,12 +1763,16 @@ def previous_list(con, parquet):
 def changes(con, prev_parquet, prev_period, period_id, n_groups=len(GROUPS)):
     """Species that moved between the previous master list (a master.parquet) and this one (table master).
     Kinds: observed (a first open record in India), state (a first open record in a state), documented (new on the
-    list), dropped (no longer on the list: renamed, merged, or left out as not from India), iucn (IUCN Red List
-    category changed; the row ends with [before, now]).
+    list), dropped (no longer on the list: renamed, merged, or left out as not from India), held (held back by the
+    evidence rule, pipeline/world.py: a confirmed record brings it back), iucn (IUCN Red List category changed; the row
+    ends with [before, now]).
     rows: [kind, key, name, group index, [states new for the species], [sources new for the species]]."""
     if not prev_parquet:
         return {"from": None, "to": period_id}
     p = previous_list(con, prev_parquet)
+    cols = {c for (c, *_) in con.sql("DESCRIBE master").fetchall()}
+    held = ("SELECT coalesce(key, 'n:' || name) FROM master WHERE status = 2 AND list_contains(labels, 'frc')"
+            if "labels" in cols else "SELECT NULL::VARCHAR WHERE false")
     rows = con.sql(f"""
         WITH p AS ({p}),
         c AS (SELECT key, name, gi, sources, observed, states_observed, coalesce(key, 'n:' || name) AS id
@@ -1702,10 +1787,11 @@ def changes(con, prev_parquet, prev_period, period_id, n_groups=len(GROUPS)):
                coalesce(key, ''), name, gi, new_states, new_sources
         FROM j WHERE kind IS NOT NULL
         UNION ALL
-        SELECT 'dropped', coalesce(key, ''), name, gi, [], [] FROM p WHERE id NOT IN (SELECT id FROM c)
+        SELECT CASE WHEN id IN ({held}) THEN 'held' ELSE 'dropped' END, coalesce(key, ''), name, gi, [], []
+        FROM p WHERE id NOT IN (SELECT id FROM c)
         ORDER BY 1, 3""").fetchall()
     rows = [list(r) for r in rows]
-    if "iucn" in {c for (c, *_) in con.sql("DESCRIBE master").fetchall()}:
+    if "iucn" in cols:
         rows += [[*r[:4], [], [], [r[4], r[5]]] for r in con.sql(f"""
             SELECT 'iucn', coalesce(c.key, ''), c.name, c.gi, p.iucn, c.iucn
             FROM master c JOIN ({p}) p ON coalesce(c.key, 'n:' || c.name) = p.id
@@ -2005,6 +2091,8 @@ def build(con, paths, out: Path, meta, districts_path, inputs, cache=None, s3=No
     if not griis_path:
         notes.append("GRIIS India was not found: no species is marked as introduced in India.")
     place_rules(con, paths["ledger"], districts_path, inputs.get("wcvp_ranges"))
+    evidence_lines(con)
+    world_table(con, inputs.get("world"), inputs.get("world_want"), notes)
     flags(con)
     out.mkdir(parents=True, exist_ok=True)
     if inputs.get("pictures"):
@@ -2027,6 +2115,7 @@ def build(con, paths, out: Path, meta, districts_path, inputs, cache=None, s3=No
     con.sql(f"COPY (SELECT * EXCLUDE (id) FROM master_state WHERE id IN (SELECT id FROM listed)) "
             f"TO '{out / 'master_state.parquet'}' (FORMAT parquet, COMPRESSION zstd)")
     review_names(con, cache, out, ebird_india.keys(inputs.get("ebird_india")), inputs.get("iucn_detail"))
+    held_file(con, out)
     summary = site_files(con, out, meta, districts_path, notes, (inputs.get("inat") or {}).get("places"),
                          inputs.get("inat_coarse"))
     district_files(con, districts_path, out)
@@ -2048,7 +2137,8 @@ def fingerprint(paths, inputs, cache, extra=None, code=None):
     gives the same files."""
     h = hashlib.sha256(json.dumps(extra, sort_keys=True).encode())
     for p in [*paths.values(), *(inputs.get(k) for k in ("zsi", "wcvp", "bsi", "bsi_monographs", "globi", "globi_edges", "soib", "ebird_india", "lichens",
-                                                     "bryophytes", "zotero", "evidence", "bold", "iucn_detail", "pictures", "wcvp_ranges", "griis", "reptiledb", "inat_names")),
+                                                     "bryophytes", "zotero", "evidence", "bold", "iucn_detail", "pictures", "wcvp_ranges", "griis", "reptiledb", "inat_names",
+                                                     "world")),
               *(inputs.get("described") or {}).values()]:
         h.update((sha256(p) if isinstance(p, Path) and p.exists() else "-").encode())
     for k in ("inat", "newspecies", "inat_genus", "inat_coarse"):
@@ -2143,6 +2233,8 @@ def run(a):
     prev = previous_layer(s3, week)
     inputs["evidence"], inputs["bold"] = evidence_input(http, s3, paths, prev)
     inputs["pictures"] = pictures_input(http, s3, prev)
+    inputs["world"] = world_input(http, s3)
+    inputs["world_want"] = lambda keys: world.want(s3, keys)
     extra = [iucn_meta.get("etag"), prev and sha256(prev["parquet"])]
     fp_before = fingerprint(paths, inputs, cache, extra)
     remote = r2.get_json(s3, period_base(s3, week) + "manifest.json") if s3 else None

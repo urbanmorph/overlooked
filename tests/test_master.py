@@ -718,7 +718,7 @@ def test_changes_between_weeks(tmp_path):
         t(key, name, gi, sources, observed, states_observed, status)""")
     ch = master.changes(con, prev, "2026-10-26", "2026-11-02", n_groups=2)
     assert ch["from"] == "2026-10-26" and ch["to"] == "2026-11-02"
-    assert ch["counts"] == {"observed": 1, "state": 1, "documented": 1, "dropped": 1, "iucn": 0}
+    assert ch["counts"] == {"observed": 1, "state": 1, "documented": 1, "dropped": 1, "iucn": 0, "held": 0}
     # per group: [added, first open record in India, first open record in a state]
     assert ch["groups"] == [[0, 1, 0], [1, 0, 1]]
     assert sorted(ch["rows"]) == sorted([          # Fus gus waits for a name: not on the list, so not added
@@ -1468,3 +1468,93 @@ def test_a_name_shared_in_its_genus_takes_the_species_own_longer_name():
     assert master.english_names(rows) == {"A": "Duméril's Black-headed Snake", "B": "Cantor's black-headed snake",
                                            "C": "Collared Black-headed Snake", "D": "Leopard", "E": "Clouded Leopard",
                                            "F": "Badis", "G": "Assam Badis"}
+
+
+@pytest.fixture
+def held_build(inputs, tmp_path, monkeypatch):
+    """The fixture plus Jus kus (K9): a spider known in India from one specimen, with 300 records elsewhere and none
+    nearby. World data (records outside India, of them nearby) is a table; the build says which species to ask next."""
+    monkeypatch.setattr(master, "ASSESSABLE_STATES", 1)
+    monkeypatch.setattr(master, "CACHE", tmp_path / "cache")
+    con = duckdb.connect()
+    p = dict(inputs["paths"])
+    p["species"] = write(con, f"""SELECT * FROM '{p["species"]}' UNION ALL SELECT 'K9', 'Jus kus', 'Animalia', 'Arthropoda',
+        'Arachnida', 'Araneae', 'Araneidae', 'Jus'""", tmp_path / "species9.parquet")
+    p["species_decade"] = write(con, f"""SELECT * FROM '{p["species_decade"]}' UNION ALL
+        SELECT 'K9', 2020, 'PRESERVED_SPECIMEN', 1""", tmp_path / "decade9.parquet")
+    p["ledger"] = write(con, f"""SELECT * FROM '{p["ledger"]}' UNION ALL SELECT 'K9', 101, 32, 2020, 2020, 1, 0""",
+                        tmp_path / "ledger9.parquet")
+    asked = []
+    world_table = write(con, """SELECT * FROM (VALUES ('K9', 300, 0), ('K5', 100, 0), ('K3', 50, 0), ('K1', 900, 0))
+                                t(key, outside, near)""", tmp_path / "world.parquet")
+
+    iucn_table(con)
+    out = tmp_path / "out"
+    summary = master.build(con, p, out, {"period": "2026-12", "snapshot": "2026-12", "built": "x"}, inputs["districts"],
+                           {**inputs["inputs"], "world": world_table, "world_want": asked.extend}, cache={}, http=FakeGbif())
+    listed = {r[0] for r in duckdb.sql(f"SELECT name FROM '{out / 'master.parquet'}'").fetchall()}
+    return {"summary": summary, "out": out, "asked": asked, "listed": listed}
+
+
+def test_only_species_the_rule_could_hold_are_asked_about(held_build):
+    """One line of evidence and two Indian records or fewer: Jus kus (one specimen), Eus fus (two DNA records). Wus vus
+    is on Kew's checklist with no record from India: no record to check. Aus bus has many lines; Hus ius has three."""
+    assert {"K9", "K3"} <= set(held_build["asked"])
+    assert not {"K1", "G1", "K5"} & set(held_build["asked"])
+
+
+def test_a_species_from_elsewhere_on_one_thin_line_is_held_back(held_build):
+    """Jus kus leaves the list (status 2: a confirmed record brings it back) and keeps its page, with the label. IUCN
+    marks Eus fus endemic to India: a source gives it for India, so it stays counted, with the label. Wus vus (Kew,
+    no record) is not flagged."""
+    assert "Jus kus" not in held_build["listed"] and {"Wus vus", "Eus fus"} <= held_build["listed"]
+    sp = {}
+    for f in (held_build["out"] / "sp").glob("*.json"):
+        sp.update(json.loads(f.read_text()))
+    code = 1 << master.CODES.index("frc")
+    assert sp["K9"][3] == 2 and sp["K9"][5] & code
+    assert sp["K5"][3] == 0 and not sp["K5"][5] & code
+    assert sp["K3"][3] == 1 and sp["K3"][5] & code
+    assert not sp["K1"][5] & code
+
+
+def test_held_species_are_on_records_to_fix(held_build):
+    """review/held.json: key, name, group index, still counted, Indian records, records outside India, its one line
+    of evidence (obs: observations; else the label or the listing source; null: none)."""
+    rows = json.loads((held_build["out"] / "review" / "held.json").read_text())["rows"]
+    by = {r[1]: r for r in rows}
+    assert set(by) == {"Jus kus", "Eus fus"}
+    assert by["Jus kus"][0] == "K9" and by["Jus kus"][3:] == [False, 1, 300, "sp"]
+    assert by["Eus fus"][3:] == [True, 2, 50, "dna"]
+    assert rows[0][1] == "Jus kus"                      # held back first
+
+
+def test_an_override_moves_the_record_count_with_the_records(tmp_path):
+    """A kind-key override moves GBIF's records from India to another species: their count goes with them, or the
+    evidence rule would read the receiving species as having none."""
+    con = duckdb.connect()
+    master.start(con)
+    for t in ("ledger_dna_only", "ledger_trait", "gbif_places", "evid"):
+        con.sql(f"CREATE TABLE {t} (key VARCHAR)")
+    con.sql("INSERT INTO gbif_n VALUES ('OLD', 40), ('K2', 1)")
+    path = tmp_path / "overrides.csv"
+    path.write_text('kind,from,to_key,to_name,reason\nkey,OLD,NEW,Nus newus,an old name\n')
+    master.apply_overrides(con, path)
+    assert sorted(con.sql("SELECT key, sum(n) FROM gbif_n GROUP BY 1").fetchall()) == [("K2", 1), ("NEW", 40)]
+
+
+def test_a_held_species_is_its_own_kind_of_change(tmp_path):
+    """A species the rule holds back is 'held', not 'dropped': it can come back when a record is confirmed."""
+    con = duckdb.connect()
+    g0 = GROUPS[0]
+    con.sql(f"""CREATE TABLE prev AS SELECT * FROM (VALUES
+        ('K1', 'Aus bus', '{g0}', ['GBIF'], true, [32], ['sp']),
+        ('K2', 'Bus cus', '{g0}', ['GBIF'], true, [32], ['sp']))
+        t(key, name, "group", sources, observed, states_observed, labels)""")
+    prev = tmp_path / "prev.parquet"
+    con.sql(f"COPY prev TO '{prev}' (FORMAT parquet)")
+    con.sql("""CREATE TABLE master AS SELECT * FROM (VALUES
+        ('K1', 'Aus bus', 0, ['GBIF'], true, [32], 2, ['sp', 'frc'])) t(key, name, gi, sources, observed, states_observed, status, labels)""")
+    ch = master.changes(con, prev, "2026-11-30", "2026-12-07", n_groups=1)
+    assert sorted(ch["rows"]) == [["dropped", "K2", "Bus cus", 0, [], []], ["held", "K1", "Aus bus", 0, [], []]]
+    assert ch["counts"]["held"] == 1 and ch["counts"]["dropped"] == 1

@@ -29,6 +29,12 @@ The contract between the shortlist job (made on this machine: the model and corp
 of published Quick to confirm rows that list it, at any rank: `{"Halyomorpha halys": ["true-bugs", 12]}`.
 latest.json gives `"names": <species in the file>`; a run without it has no names.json.
 
+`layers/shortlist/<run>/held.json` (experiments/corpus_v0/held.py): for Records to fix, per species the master list
+holds back (review/held.json; key), its Indian iNaturalist observations with an open-licence photo and the names the
+models give first for each, with every held species left out: `{"model": "...", "species": {"4GL6F":
+[[384207015, ["Hersilia savignyi", "Hersilia striata", "Hersilia sundaica"]]]}}`. Names in order, never scores; a suggestion, not an
+identification. latest.json gives `"held": <species in the file>`; a run without it has no held.json.
+
 `layers/shortlist/<run>/g/<group key>.json`: the rows of one group, sorted by priority (most useful first).
 
 ```json

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The weekly shortlist job (experiments/corpus_v0/weekly.sh), Mondays at 07:30 local time. If the Mac is asleep
+     then, launchd runs it at the next wake. Install (the owner only):
+       cp scripts/in.yellide.weekly.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/in.yellide.weekly.plist
+     Remove: launchctl unload ~/Library/LaunchAgents/in.yellide.weekly.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>in.yellide.weekly</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string><string>-i</string>
+    <string>/bin/bash</string><string>-lc</string>
+    <string>cd "$HOME/GitHub/overlooked" &amp;&amp; experiments/corpus_v0/weekly.sh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>/tmp/yellide-weekly.log</string>
+  <key>StandardErrorPath</key><string>/tmp/yellide-weekly.log</string>
+</dict>
+</plist>
