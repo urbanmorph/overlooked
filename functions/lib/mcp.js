@@ -547,7 +547,10 @@ const TOOLS = [
     run: newSpecies,
   },
 ];
-for (const t of TOOLS) t.annotations = { readOnlyHint: true, openWorldHint: false };
+// Every tool reads the week's published list only: nothing is written, and the open web is never asked.
+for (const t of TOOLS) {
+  t.annotations = { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+}
 
 const pageOf = a => ({ limit: Math.min(Math.max(Number(a.limit) || 50, 1), LIST_MAX), from: Math.max(Number(a.cursor) || 0, 0) });
 

@@ -198,6 +198,18 @@ test('tools/list: five read-only tools with input schemas', async () => {
   }
 });
 
+test('tools/list: each tool has a short distinct title and all four safety hints (directory listings ask for them)', async () => {
+  fresh();
+  const { result } = await (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).json();
+  for (const t of result.tools) {
+    assert.ok(t.title.length >= 3 && t.title.length <= 40, t.name);
+    assert.deepEqual(t.annotations, {
+      title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
+    }, t.name);
+  }
+  assert.equal(new Set(result.tools.map(t => t.title)).size, result.tools.length);
+});
+
 test('every answer carries the week, licence, attribution and disclaimer', async () => {
   fresh();
   const r = await call('count_species', {});
