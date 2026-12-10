@@ -1,8 +1,8 @@
 {
- "run_id": "2026-11-30",
- "built": "2026-12-04T08:14:11Z",
- "base": "snapshots/2026-11-30/",
- "manifest": "snapshots/2026-11-30/manifest.json",
- "summary": "snapshots/2026-11-30/summary.json",
+ "run_id": "2026-12-07",
+ "built": "2026-12-10T03:48:18Z",
+ "base": "snapshots/2026-12-07/",
+ "manifest": "snapshots/2026-12-07/manifest.json",
+ "summary": "snapshots/2026-12-07/summary.json",
  "boundaries": "boundaries/lgd-c205da56ce05/districts_map.json"
 }

@@ -1,28 +1,32 @@
 {
  "run_id": "2026-12-07",
  "region": null,
- "status": "requested",
+ "status": "published",
  "requested": "2026-12-07T11:31:38Z",
  "downloads": {
   "ledger_cube": {
    "status": "SUCCEEDED",
    "key": "0006055-261203113834103",
-   "requested": "2026-12-07T11:32:46Z"
+   "requested": "2026-12-07T11:32:46Z",
+   "doi": "10.15468/dl.fcd62h"
   },
   "species_history": {
    "status": "SUCCEEDED",
    "key": "0007317-261203113834103",
-   "requested": "2026-12-08T02:39:25Z"
+   "requested": "2026-12-08T02:39:25Z",
+   "doi": "10.15468/dl.6yma3y"
   },
   "unresolved_cube": {
    "status": "SUCCEEDED",
    "key": "0008576-261203113834103",
-   "requested": "2026-12-08T19:09:42Z"
+   "requested": "2026-12-08T19:09:42Z",
+   "doi": "10.15468/dl.sspe3q"
   },
   "unlocated_cube": {
-   "status": "PREPARING",
+   "status": "SUCCEEDED",
    "key": "0010050-261203113834103",
-   "requested": "2026-12-09T12:03:55Z"
+   "requested": "2026-12-09T12:03:55Z",
+   "doi": "10.15468/dl.a7dg27"
   }
  },
  "health": [
@@ -534,6 +538,140 @@
    },
    "critical_failures": [],
    "warnings": []
+  },
+  {
+   "checked": "2026-12-10T03:46:55Z",
+   "sources": {
+    "gbif_api": {
+     "ok": true,
+     "status": 200,
+     "ms": 603,
+     "fingerprint": {
+      "india_records": 56023946
+     },
+     "critical": true,
+     "used_for": "all modules",
+     "url": "https://api.gbif.org/v1/occurrence/search?country=IN&hasCoordinate=true&occurrenceStatus=PRESENT&limit=0"
+    },
+    "gbif_downloads": {
+     "ok": true,
+     "status": 200,
+     "ms": 217,
+     "fingerprint": {},
+     "critical": true,
+     "used_for": "weekly downloads",
+     "url": "https://api.gbif.org/v1/occurrence/download/user/<account>"
+    },
+    "lgd_boundaries": {
+     "ok": true,
+     "status": 200,
+     "ms": 263,
+     "fingerprint": {
+      "ETag": "\"363b9847505e634c94a0152577941134\"",
+      "Last-Modified": "Wed, 20 May 2026 07:24:05 GMT",
+      "Content-Length": "22178335"
+     },
+     "critical": false,
+     "used_for": "district map and placement",
+     "url": "https://pub-0429b8e3b5a946e69ea007df844a6f1c.r2.dev/admin/districts/LGD_Districts.parquet"
+    },
+    "plazi": {
+     "ok": true,
+     "status": 200,
+     "ms": 1009,
+     "fingerprint": {},
+     "critical": false,
+     "used_for": "module 3: new species",
+     "url": "https://tb.plazi.org/GgServer/srsStats/stats?outputFields=doc.count&FP-matCit.country=India&format=JSON"
+    },
+    "ipni": {
+     "ok": true,
+     "status": 200,
+     "ms": 692,
+     "fingerprint": {},
+     "critical": false,
+     "used_for": "module 3: new plant names",
+     "url": "https://www.ipni.org/api/1/search?q=published:2025&perPage=1"
+    },
+    "index_fungorum": {
+     "ok": true,
+     "status": 200,
+     "ms": 879,
+     "fingerprint": {},
+     "critical": false,
+     "used_for": "module 3: new fungus names",
+     "url": "https://www.indexfungorum.org/ixfwebservice/fungus.asmx/NewNamesInRange?rank=sp.&startDate=20250101&endDate=20250102"
+    },
+    "inaturalist": {
+     "ok": true,
+     "status": 200,
+     "ms": 279,
+     "fingerprint": {
+      "ETag": "W/\"3c-UL+QYSuBKoRfsQS/dvb9oc3tQZc\"",
+      "Content-Length": "60"
+     },
+     "critical": false,
+     "used_for": "iNaturalist (via GBIF; direct checks planned)",
+     "url": "https://api.inaturalist.org/v1/observations?place_id=6681&quality_grade=research&per_page=0"
+    },
+    "ibp_gbif_dataset": {
+     "ok": true,
+     "status": 200,
+     "ms": 580,
+     "fingerprint": {},
+     "critical": false,
+     "used_for": "India Biodiversity Portal (via GBIF)",
+     "url": "https://api.gbif.org/v1/dataset/c6b86c40-ff71-4e5e-902c-111f400d0d56"
+    },
+    "kew_wcvp": {
+     "ok": true,
+     "status": 200,
+     "ms": 488,
+     "fingerprint": {
+      "ETag": "\"54183c1-6536e62f7dc69\"",
+      "Last-Modified": "Thu, 04 Jun 2026 14:30:32 GMT",
+      "Content-Length": "88179649"
+     },
+     "critical": false,
+     "used_for": "plant checklist (later module)",
+     "url": "https://sftp.kew.org/pub/data-repositories/WCVP/wcvp.zip"
+    },
+    "bsi_plant_discoveries": {
+     "ok": true,
+     "status": 200,
+     "ms": 7697,
+     "fingerprint": {},
+     "critical": false,
+     "used_for": "module 3: new plant species and records",
+     "url": "https://bsi.gov.in/page/en/national-wild-life-action-plan"
+    },
+    "bsi_ivh": {
+     "ok": true,
+     "status": 200,
+     "ms": 17216,
+     "fingerprint": {},
+     "critical": false,
+     "used_for": "BSI type specimens",
+     "url": "https://ivh.bsi.gov.in/phanerogams/en?search_bar=CAL00003107&selection=szBarcode"
+    },
+    "r2": {
+     "ok": true,
+     "status": 200,
+     "ms": 332,
+     "critical": true,
+     "used_for": "publishing",
+     "url": "r2://<bucket>"
+    }
+   },
+   "critical_failures": [],
+   "warnings": []
   }
- ]
+ ],
+ "finished": "2026-12-10T03:48:57Z",
+ "summary": {
+  "species": 54044,
+  "records": 55107484,
+  "districts": 784,
+  "ledger_rows": 564703
+ }
 }
