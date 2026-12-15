@@ -6,7 +6,7 @@ import { snapshot, getJSON, fmt, esc, $, bit, tags, showDevBanner, sourceLine, s
 import { drawMap } from './map.js?v=72d13e04f8';
 import { gbifKeyOf, gbifIndiaLinks, gbifNameSearch, nextSteps, statusWords } from './links.js?v=6117c06dcd';
 import { barcodeText, countText, localNames, shortlistLink } from './evidence.js?v=ee5b89255d';
-import { VERBS, gapStates, glyphSVG, groupShares, pyramidHTML, pyramidKey, rangeView, relatives, tree, whereFill, whereText } from './web.js?v=d6024111a8';
+import { VERBS, gapStates, glyphSVG, groupShares, pyramidHTML, pyramidKey, rangeView, relatives, tree, whereFill, whereText } from './web.js?v=72e8fcc72b';
 
 // What each status (summary.json status, species_model.js) means, in a sentence.
 const STATUS_TEXT = [
@@ -93,6 +93,10 @@ function picture(pic, name) {
     <figcaption>Photo: ${by ? `${esc(by)}, ` : ''}${esc(licence)} · ${from}</figcaption>`;
 }
 
+// Where a relative is recorded against this species' WII provinces (web.js relatives), for its tooltip.
+const PLACE_TIP = { same: '; recorded in a biogeographic province of this species', elsewhere: '; recorded only in other provinces',
+  none: '; no place on record' };
+
 // Relatives on a time axis: a line from the year described to the latest record placed in a state, with each
 // species' glyph and picture (a dashed circle when it has none); this species in colour. A row links to its page.
 function relativesSVG(R, key, since) {
@@ -104,7 +108,7 @@ function relativesSVG(R, key, since) {
   for (let y = y0; y <= 2025; y += 25) s += `<line x1="${x(y)}" x2="${x(y)}" y1="${top - 6}" y2="${H - 6}" stroke="var(--line)"/><text class="ax" x="${x(y)}" y="14" text-anchor="middle">${y}</text>`;
   R.forEach((r, i) => {
     const y = top + i * rowH + rowH / 2, me = r.key === key, c = me ? 'var(--accent)' : 'var(--field)';
-    const tip = `${speciesTitle(r.name, r.english)}: ${r.year ?? 'year not known'} to ${r.last ?? 'no placed record'}; ${fmt(r.states)} state${r.states === 1 ? '' : 's'} with an open record`;
+    const tip = `${speciesTitle(r.name, r.english)}: ${r.year ?? 'year not known'} to ${r.last ?? 'no placed record'}; ${fmt(r.states)} state${r.states === 1 ? '' : 's'} with an open record${PLACE_TIP[r.place] ?? ''}`;
     s += `<a href="${speciesPath(r.key, r.name)}" class="${me ? 'me' : ''}"><title>${esc(tip)}</title>`
       + `<rect x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent"/>`
       + glyphSVG(r.gaps, 26).replace('<svg ', `<svg x="0" y="${y - 10}" `)
@@ -136,7 +140,7 @@ try {
   const { name, group: gi, sources, status, iucn, labels, states: obsMask, taxon, waiting_india: waitIndia, waiting_states: waitStates,
     year, authority, paper, iucn_year: iucnYear, iucn_doi: iucnDoi, partners, interactions_india: interactionsIndia, cells, types,
     photos, barcode, local_names: localPairs, trend, traits, precise, papers, papers_latest: papersLatest, iucn_trend: iucnTrend,
-    family } = M.read('sp', part[key]);
+    family, provinces } = M.read('sp', part[key]);
   const group = S.groups[gi] || '', word = groupWord(group);
   const states = S.states.map((st, i) => ({ ...st, i, obs: bit(obsMask, i), wait: (waitStates.find(x => x[0] === i) || [0, 0])[1] }));
   const nObs = states.filter(s => s.obs).length;
@@ -306,12 +310,15 @@ try {
   const rel = !family ? null : getJSON(`${latest.base}fam/${shardOf(family)}.json`).then(p => {
     const rows = p[family] || [];
     if (rows.length < 2) return;
-    const R = relatives(rows, key, name, S);
+    const R = relatives(rows, key, name, S, 40, provinces);
+    const byPlace = R.rows.some(r => r.place);
     const { svg, viewBox } = relativesSVG(R.rows, key, since);
     const genus = name.split(' ')[0];
     $('#rel').setAttribute('viewBox', viewBox);
     $('#rel').innerHTML = svg;
-    $('#relnote').textContent = `${fmt(R.total)} species of ${family} on the India list${R.total > R.rows.length ? `; the ${R.rows.length} here are ${genus} first, then those recorded most recently` : ''}. Each line runs from the year a species was described to its latest record placed in a state; ${name} in colour. The small pyramid shows each one's seven gaps. Pick a name for its page.`;
+    const order = byPlace ? `${genus} first; in each part, those with an open record in a biogeographic province of ${name} come first, then those recorded elsewhere in India, then those with no place on record, each by its latest record`
+      : `${genus} first, then those recorded most recently`;
+    $('#relnote').textContent = `${fmt(R.total)} species of ${family} on the India list${R.total > R.rows.length ? `; the ${R.rows.length} here are` : '. In order:'} ${order}. Each line runs from the year a species was described to its latest record placed in a state; ${name} in colour. The small pyramid shows each one's seven gaps. Pick a name for its page.`;
     $('#relcard').hidden = false;
   }).catch(() => {});
 

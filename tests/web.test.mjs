@@ -105,6 +105,21 @@ test('relatives: the same genus first, then the latest recorded; this species al
   assert.deepEqual(relatives(rows, 'Z', 'Aus zeta', { ...fx, recent_from: 2016 }, 2).rows.map(x => x.key), ['C', 'D']);   // waits: genus still first
 });
 
+test('relatives (issue #29): in each part, those recorded in a province of this species first, then elsewhere, then no place', () => {
+  const r = (key, name, last, provinces) => [key, name, 1900, last, 1, null, false, 0, false, 0, null, false, null, null, provinces];
+  const rows = [r('A', 'Aus alpha', 2025, ['2A']), r('B', 'Aus beta', 2010, ['10A', '2A']), r('C', 'Aus gamma', 2020, []),
+    r('K', 'Aus kapuri', 2024, ['10A']), r('D', 'Bus delta', 2026, ['6E']), r('E', 'Bus eps', 1990, ['10A'])];
+  const S = { ...fx, recent_from: 2016 };
+  const R = relatives(rows, 'K', 'Aus kapuri', S, 10, ['10A']);
+  assert.deepEqual(R.rows.map(x => x.key), ['K', 'B', 'A', 'C', 'E', 'D']);   // genus first; in each part same, elsewhere, none
+  assert.deepEqual(R.rows.map(x => x.place), ['same', 'same', 'elsewhere', 'none', 'same', 'elsewhere']);
+  // No province for this species, or a list without provinces: the order is as before, and no place is given.
+  assert.deepEqual(relatives(rows, 'K', 'Aus kapuri', S, 10, []).rows.map(x => [x.key, x.place]),
+    [['A', null], ['K', null], ['C', null], ['B', null], ['D', null], ['E', null]]);
+  assert.deepEqual(relatives(rows.map(x => x.slice(0, 14)), 'K', 'Aus kapuri', S, 10, ['10A']).rows.map(x => x.key),
+    ['A', 'K', 'C', 'B', 'D', 'E']);
+});
+
 test('the map: a district by its latest GBIF record, else its state by an open record', async () => {
   const { whereFill } = await import('../site/assets/web.js');
   const districts = [{ id: 1, state_lgd: 32 }, { id: 2, state_lgd: 32 }, { id: 3, state_lgd: 29 }, { id: 4, state_lgd: 9 }];
