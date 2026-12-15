@@ -1,6 +1,6 @@
 # Progress
 
-Newest first. Updated as work happens.
+Newest first. This log stops on 29 November 2026. For later work, see the GitHub issues (https://github.com/urbanmorph/overlooked/issues) and the commit history.
 
 ## 29 November 2026
 
