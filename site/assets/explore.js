@@ -11,7 +11,7 @@ import { signed } from './trend.js?v=ed56c632a8';
 import { knowledge, segmentChanges } from './funnel.js?v=819b11956e';
 import { redlist } from './redlist.js?v=2a5fb79513';
 import { gaps, gapAbsent } from './gaps.js?v=dc77bfd494';
-import { groupShares, pyramidHTML, pyramidKey, shareState } from './web.js?v=d6024111a8';
+import { groupShares, pyramidHTML, pyramidKey, shareState } from './web.js?v=72e8fcc72b';
 import { CATS } from './cats.js?v=7d886060d4';
 
 const VIEW_TEXT = {

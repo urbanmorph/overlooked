@@ -1195,11 +1195,12 @@ def test_family_files_list_the_relatives_with_what_their_gaps_need(built):
     assert {"Aus bus", "Hus ius"} <= set(rows)
     aus = rows["Aus bus"]
     # [key, name, year, latest record, states with an open record, trend known, DNA, barcode, traits, exact places,
-    #  partners, interaction in India, its picture, its English name]
+    #  partners, interaction in India, its picture, its English name, WII provinces with an open record]
     assert aus[0] == "K1" and aus[2] == 1758 and aus[5] is True and aus[10] == 3 and aus[11] is True
     assert aus[12] == "https://p/1.jpg" and rows["Hus ius"][12] is None
     assert aus[13] == "Common aus" and rows["Hus ius"][13] is None
-    assert len(aus) == 14
+    assert aus[14] == ["5B", "6E"]                                  # issue #29: relatives ranked by a shared province
+    assert len(aus) == 15
     assert all(r[0] for r in fam)                                   # only species with a page
 
 

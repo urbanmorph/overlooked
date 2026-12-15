@@ -1172,7 +1172,7 @@ SP_FIELDS = ["name", "group", "sources", "status", "iucn", "labels", "states", "
              "cells", "types", "photos", "barcode", "local_names", "trend", "traits", "precise", "papers",
              "papers_latest", "iucn_trend", "family", "order", "suborder", "provinces", "endemic_sources"]
 FAM_FIELDS = ["key", "name", "year", "last_year", "states", "trend", "dna", "barcode", "traits", "precise", "partners",
-              "interactions_india", "pic", "english"]                       # each species of fam/<shard>.json {family: [row]}
+              "interactions_india", "pic", "english", "provinces"]                       # each species of fam/<shard>.json {family: [row]}
 PIC_FIELDS = ["url", "page", "by", "licence", "source", "english"]   # pic/<shard>.json {key: row}
 WEB_FIELDS = ["name", "key", "records", "records_india", "types", "english"]   # each partner of web/<shard>.json {key: {"p": {kind: [row]}}}
 # The words for the status of a species (0, 1, 2) and for the IUCN categories, the same on every page.
@@ -1469,14 +1469,15 @@ def family_files(con, out: Path):
     """fam/<shard of the family>.json for the species page's relatives: {family: [[key, name, year described, latest
     record placed in a state, states with an open record, a known population trend, DNA from India (a GBIF sequence or
     sample), barcode (2, 1, 0 as in the species files), a trait record, places with an exact record, GloBI partners, an
-    interaction in India, its picture (pipeline/pictures.py; null: none), its English name (null: none)]]}: the fields
+    interaction in India, its picture (pipeline/pictures.py; null: none), its English name (null: none), the WII provinces
+    with an open record (issue #29: the page puts relatives from this species' provinces first; null: not measured)]]}: the fields
     web.js gapStates turns into the seven gaps, a thumbnail and the name, so the page reads no en/ file. Species with a
     page only."""
     parts = {}
     for family, *row in con.sql("""
             SELECT m.family, m.key, m.name, m.year, m.last_year, len(m.states_observed), m.trend_known,
                    list_contains(m.labels, 'dna'), m.barcode, m.traits, m.places_precise, m.partners, m.interactions_india, p.url,
-                   e.common
+                   e.common, m.provinces
             FROM master m LEFT JOIN pics p USING (key) LEFT JOIN english e USING (key)
             WHERE m.status < 2 AND m.key IS NOT NULL AND m.family IS NOT NULL ORDER BY m.family, m.name""").fetchall():
         parts.setdefault(shard_of(family), {}).setdefault(family, []).append(row)

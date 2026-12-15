@@ -115,19 +115,27 @@ export function thumb(url) {
   return url ? url.replace(/\/medium\.(jpe?g|png)$/i, '/square.$1').replace(/\/\d+px-([^/]+)$/, '/120px-$1') : url;
 }
 
-/** Relatives from the family file (pipeline/master.py family_files): the genus of `name` first, then the rest, each
- * by its latest record; `top` at most, this species always among them when the file has it (a name that waits is
- * not in it). {rows: [{key, name, year, last, states, gaps: [state x 7], pic}], total}. */
-export function relatives(rows, key, name, S, top = 40) {
+const PLACE_ORDER = { same: 0, elsewhere: 1, none: 2 };
+
+/** Relatives from the family file (pipeline/master.py family_files): the genus of `name` first, then the rest. In each
+ * part, when this species has WII provinces (`provinces`) and the file gives them, relatives with an open record in one
+ * of them come first, then those recorded elsewhere, then those with no place on record (issue #29: on 287,000 later
+ * iNaturalist records this put the right species first more often; experiments/corpus_v0/relatives_rank.py); then
+ * the latest record. `top` at most, this species always among them when the file has it (a name that waits is not in
+ * it). {rows: [{key, name, year, last, states, place: same | elsewhere | none | null, gaps: [state x 7], pic}], total}. */
+export function relatives(rows, key, name, S, top = 40, provinces = null) {
   const genus = name.split(' ')[0];
+  const mine = new Set(provinces || []);
   const m = model(S);
   const all = rows.map(row => {
-    const { key: k, name, year, last_year: last, states, trend, dna, barcode, traits, precise, partners, interactions_india: interactionsIndia, pic, english } = m.read('fam', row);
-    return { key: k, name, english: english ?? null, year, last, states, pic: thumb(pic) || null,
+    const { key: k, name, year, last_year: last, states, trend, dna, barcode, traits, precise, partners, interactions_india: interactionsIndia, pic, english,
+      provinces: theirs } = m.read('fam', row);
+    const place = !mine.size || !Array.isArray(theirs) ? null : theirs.some(p => mine.has(p)) ? 'same' : theirs.length ? 'elsewhere' : 'none';
+    return { key: k, name, english: english ?? null, year, last, states, place, pic: thumb(pic) || null,
       gaps: gapStates({ year, latest: last, trend, dna, barcode, traits, precise, partners, interactionsIndia }, S).map(g => g.state) };
   });
-  all.sort((a, b) => (b.name.split(' ')[0] === genus) - (a.name.split(' ')[0] === genus) || (b.last ?? 0) - (a.last ?? 0)
-    || a.name.localeCompare(b.name));
+  all.sort((a, b) => (b.name.split(' ')[0] === genus) - (a.name.split(' ')[0] === genus)
+    || (PLACE_ORDER[a.place] ?? 0) - (PLACE_ORDER[b.place] ?? 0) || (b.last ?? 0) - (a.last ?? 0) || a.name.localeCompare(b.name));
   const shown = all.slice(0, top);
   const me = all.find(r => r.key === key);
   if (me && !shown.includes(me)) shown[shown.length - 1] = me;
