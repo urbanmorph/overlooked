@@ -1576,3 +1576,16 @@ def test_a_held_species_is_its_own_kind_of_change(tmp_path):
     ch = master.changes(con, prev, "2026-11-30", "2026-12-07", n_groups=1)
     assert sorted(ch["rows"]) == [["dropped", "K2", "Bus cus", 0, [], []], ["held", "K1", "Aus bus", 0, [], []]]
     assert ch["counts"]["held"] == 1 and ch["counts"]["dropped"] == 1
+
+
+def test_a_bird_on_the_india_checklist_main_list_gets_the_birds_source(inputs, tmp_path, monkeypatch):
+    """The bird checklist (pipeline/birds.py) is a listing source, from its main list only: a bird in its Appendix 1
+    (in India by human assistance) or Appendix 2 (origin not known) is not given for India by it."""
+    b = tmp_path / "birds.csv"
+    b.write_text("list,no,order,family,name,genus,vagrant,historical\n"
+                 "main,1,Passeriformes,Muscicapidae,Aus bus,Aus,False,False\n"
+                 "appendix 1,1,Passeriformes,Muscicapidae,Hus ius,Hus,False,False\n")
+    r = held(inputs, tmp_path, monkeypatch, {"birds": b})
+    src = {n: s for n, s in duckdb.sql(f"SELECT name, sources FROM '{r['out'] / 'master.parquet'}'").fetchall()}
+    assert "Birds" in src["Aus bus"] and "Birds" not in src["Hus ius"]
+    assert "Birds" in r["summary"]["sources"]
