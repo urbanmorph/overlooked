@@ -34,7 +34,7 @@ One table, `daily(day, dim, key, n)`: one counter per UTC day, per dimension, pe
 
 Only page views with status 200 and an HTML body count, and the `/go/inat/` redirects with status 302. Prefetches, HEAD requests, errors and other files do not count, except as use by mode (below). Values that do not match a strict pattern (for example a long or strange `?group=`) are dropped, not stored.
 
-Bots and AI crawlers add one `class` counter and nothing else (the same lists as mugilu), so the other counts show people. A page asked for with no `Sec-Fetch-*` header and no `Accept-Language` is a bot whatever browser its user agent names (since 23 Nov 2026): every current browser sends both, and scripts and headless browsers often send neither.
+Bots and AI crawlers add one `class` counter and nothing else (the same lists as mugilu), so the other counts show people. A page asked for with no `Sec-Fetch-*` header and no `Accept-Language` is a bot whatever browser its user agent names (since 23 Nov 2026): every current browser sends both, and scripts and headless browsers often send neither. A page asked for from a hosting network (cloud servers such as Alibaba, Tencent, Huawei, AWS, Google Cloud, Azure; `hostingNetwork` in `functions/lib/metrics.js`, by ASN and by the network's name, read from `request.cf` and never stored) is a bot too (since 24 Dec 2026). Cloudflare's own network is not one, because people use WARP as a VPN. A script on a cloud server that reads the API still counts as `mode` `api`.
 
 ### Use by mode (since 18 Nov 2026)
 
@@ -68,6 +68,8 @@ Every app counts its use by mode as daily totals, bots excluded. In yellide (`mo
 - The browser caches `/data/` files for 5 minutes, and the page fetches each file once per page load. So `search` and `group_open` count at most one per prefix or group per page load, and fewer when the browser cache answers.
 - A counter can be low for a day when D1 drops a write. The counts are approximate.
 - **19 to 22 November 2026 are too high.** Human page views (`class` `human`, `mode` `website`, `page`, `device`, `country`, `species`) on those days include about 5,000 to 40,000 a day from a headless browser (Lightpanda), rising day by day and mostly `/species`, before it was counted as a bot (22 Nov). The rows are left as they are: a correction could only be a guess. 30-day totals include them until about 22 Dec 2026.
+- **Up to 24 December 2026 the species and page counts are far too high.** A crawler on cloud servers in Singapore and China, with rotating Chrome versions and browser headers, opened 13,000 to 68,000 species pages a day as `human` (23 Dec: 68,097 species pages against 322 front-page views; Singapore 47,362, China 19,188, India 210). From 24 Dec 2026 requests from hosting networks count as `class` `bot` only. The old rows are left as they are.
+- A refused write (for example "D1 DB is overloaded") leaves one line, `metrics: D1 write failed: <error>`, in the Pages function logs, with the error only.
 
 ## Retention
 
@@ -79,13 +81,15 @@ npx wrangler d1 execute overlooked-metrics --remote --command "DELETE FROM daily
 
 ## Privacy paragraph (for PDGI.md)
 
-> **Privacy.** No third-party analytics, no tracking scripts, no ad tech, no accounts and no personal data. The first-party usage counts we keep (to improve the site, not to sell) are aggregate and server-side: daily counters of page views, country, device class, referring host, species pages opened, groups opened, links followed to iNaturalist per shortlist group, the two-letter prefix of front-page searches, use by mode (website, API, download, MCP; bots excluded) and MCP tool calls by tool and by client product (such as Claude or Cursor, from a fixed list). We store nothing about the caller: no IP address, no cookies, no user agent, no names, no search text, no per-user or per-visit records, and the site sends no client-side beacon. Each count is kept separately, so no record links one visitor's country, searches and pages. Evidence: `functions/_middleware.js`, `functions/lib/metrics.js`, `migrations/0001_metrics.sql`, this file.
+> **Privacy.** No third-party analytics, no tracking scripts, no ad tech, no accounts and no personal data. The first-party usage counts we keep (to improve the site, not to sell) are aggregate and server-side: daily counters of page views, country, device class, referring host, species pages opened, groups opened, links followed to iNaturalist per shortlist group, the two-letter prefix of front-page searches, use by mode (website, API, download, MCP; bots excluded) and MCP tool calls by tool and by client product (such as Claude or Cursor, from a fixed list). We store nothing about the caller: no IP address, no cookies, no user agent, no names, no search text, no per-user or per-visit records, and the site sends no client-side beacon. Each count is kept separately, so no record links one visitor's country, searches and pages. Evidence: `functions/_middleware.js`, `functions/lib/metrics.js`, `migrations/`, this file.
 
 ## Set-up steps (for the lead; not done by the code)
 
 The D1 database `overlooked-metrics` exists (account `6ba72cdd965276a57d19bf0aadc4d551`, id `44a6390d-8ac8-4ba8-a4a9-3d06294978e0`). Still to do:
 
-### 1. Apply the migration
+### 1. Apply the migrations
+
+Apply each file in `migrations/` in order (`0002_daily_dim_day.sql`, 24 Dec 2026: the index on `(dim, day, key)` that reads of recent days use).
 
 With wrangler (no `wrangler.toml` is needed when the database is named):
 
