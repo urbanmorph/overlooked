@@ -14,6 +14,28 @@ const GROUP_FILE = /\/layers\/master\/[^/]+\/g\/(\d{1,4})\.json$/;
 const GO_INAT = /^\/go\/inat\/[1-9]\d{0,11}$/;           // counted link to an iNaturalist observation
 const SHORTLIST_GROUP = /^[a-z]{1,20}(-[a-z]{1,20}){0,4}$/; // shortlist group keys: true-bugs, bees-wasps-ants, ...
 
+// Hosting networks: a page from a cloud server is a crawler whatever browser it names (24 Dec 2026: 47,000 "human"
+// species pages a day from Singapore and China with rotating Chrome versions, 6 rows each). By ASN, and by the
+// network's name for the ones not listed. Cloudflare (13335) is not one: people use WARP as a VPN. The network is
+// read from request.cf and never stored. Only numbers we are sure of are listed; the name catches the rest. A script on a cloud server reading the API is still use (mode api).
+const HOSTING_ASN = new Set([
+  45102, 37963, 24429, 134963,            // Alibaba Cloud
+  132203, 45090,                          // Tencent Cloud
+  136907, 55990,                          // Huawei Cloud
+  396986,                                 // ByteDance
+  16509, 14618,                           // Amazon (AWS)
+  396982, 19527,                          // Google Cloud
+  8075,                                   // Microsoft (Azure)
+  31898,                                  // Oracle Cloud
+  14061, 63949, 16276, 24940, 20473, 51167, 60781, 12876, 9009,   // DigitalOcean, Linode, OVH, Hetzner, Vultr, Contabo, Leaseweb, Scaleway, M247
+]);
+const HOSTING_ORG = /alibaba|aliyun|tencent|huawei cloud|bytedance|byteplus|amazon|google cloud|microsoft|azure|oracle|digitalocean|linode|akamai|ovh|hetzner|vultr|constant company|choopa|contabo|leaseweb|m247|scaleway|kamatera|zenlayer|ucloud|kingsoft|baidu|data ?cent(er|re)|hosting/i;
+
+/** Whether a request comes from a hosting network (cloud servers), from request.cf. */
+export function hostingNetwork(cf) {
+  return !!cf && (HOSTING_ASN.has(cf.asn) || HOSTING_ORG.test(cf.asOrganization || ''));
+}
+
 /** human, llm (AI crawlers and agents) or bot (search crawlers, scripts). Same lists as mugilu. */
 export function clientClass(ua) {
   const s = (ua ?? '').toLowerCase();
@@ -109,7 +131,7 @@ export function observe(request, response) {
       if (/\.json$/.test(url.pathname)) return [['mode', 'api']];
       return response.status === 200 ? [['mode', 'download']] : [];
     }
-    if (cls !== 'human') return [];
+    if (cls !== 'human' || hostingNetwork(request.cf)) return [];
     const s = url.pathname.match(SEARCH);
     if (s) return [['search', s[1]]];
     const g = url.pathname.match(GROUP_FILE);
@@ -119,7 +141,7 @@ export function observe(request, response) {
 
   if (response.status !== 200 || !(response.headers.get('content-type') || '').includes('text/html')) return [];
   if (cls !== 'human') return [['class', cls]];
-  if (!browserHeaders(h)) return [['class', 'bot']];
+  if (!browserHeaders(h) || hostingNetwork(request.cf)) return [['class', 'bot']];
 
   // a species page is one page, /species, whatever its key and slug (/species/<key>/<slug>)
   const own = url.pathname.match(/^\/species\/([^/]+)/);
@@ -151,7 +173,8 @@ export async function record(db, day, pairs) {
   try {
     const upsert = db.prepare(UPSERT);
     await db.batch(pairs.map(([dim, key]) => upsert.bind(day, dim, key)));
-  } catch {
-    // best-effort: metrics must never surface to a visitor
+  } catch (e) {
+    // best-effort: metrics must never surface to a visitor. One line for the Pages logs: the error only.
+    console.warn(`metrics: D1 write failed: ${String(e?.message ?? e).slice(0, 200)}`);
   }
 }

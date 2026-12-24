@@ -10,14 +10,15 @@ const ANDROID_TAB = 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36
 const ANDROID_PHONE = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36';
 
 // A browser sends Accept-Language with every request; pass lang: null for a client that sends none.
-function req(path, { ua = FIREFOX, method = 'GET', referer, country = 'IN', headers = {}, lang = 'en-IN,en;q=0.9' } = {}) {
+function req(path, { ua = FIREFOX, method = 'GET', referer, country = 'IN', headers = {}, lang = 'en-IN,en;q=0.9', asn, org } = {}) {
   const h = new Headers(headers);
   if (lang) h.set('accept-language', lang);
   if (ua) h.set('user-agent', ua);
   if (referer) h.set('referer', referer);
   const r = new Request('https://yellide.com' + path, { method, headers: h });
   // request.cf is not settable on a Node Request; observe() reads it through this field
-  Object.defineProperty(r, 'cf', { value: country ? { country } : undefined });
+  const cf = { ...(country && { country }), ...(asn && { asn }), ...(org && { asOrganization: org }) };
+  Object.defineProperty(r, 'cf', { value: Object.keys(cf).length ? cf : undefined });
   return r;
 }
 const html = (status = 200) => new Response('<!doctype html>', { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
@@ -121,6 +122,28 @@ test('bots and AI crawlers bump only their class counter', () => {
   assert.deepEqual(observe(req('/', { ua: 'curl/8' }), html()), [['class', 'bot']]);
 });
 
+test('a page from a hosting network is a bot whatever browser it names (24 Dec 2026: a crawler from cloud servers)', () => {
+  const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36';
+  for (const net of [{ asn: 45102 }, { asn: 132203 }, { asn: 136907 }, { asn: 16509 }, { asn: 99999, org: 'Alibaba US Technology Co., Ltd.' },
+    { asn: 99998, org: 'Huawei Cloud Service data center' }, { asn: 99997, org: 'DigitalOcean, LLC' }]) {
+    assert.deepEqual(observe(req('/species/6W3C4/x', { ua: CHROME, country: 'SG', ...net }), html()), [['class', 'bot']], JSON.stringify(net));
+  }
+  // People: a home or mobile network, and Cloudflare WARP (people use it as a VPN), stay human.
+  for (const net of [{ asn: 55836, org: 'Reliance Jio Infocomm Limited' }, { asn: 9829, org: 'National Internet Backbone' },
+    { asn: 13335, org: 'Cloudflare, Inc.' }, {}]) {
+    assert.ok(has(observe(req('/species/6W3C4/x', { ua: CHROME, ...net }), html()), 'species', '6W3C4'), JSON.stringify(net));
+  }
+  // Our own page's fetches from such a network count nothing; a script on a cloud server reading the API is use.
+  assert.deepEqual(observe(req('/data/layers/master/2026-12/search/ab.json', { headers: SAME, asn: 45102 }), json()), []);
+  assert.deepEqual(observe(req('/data/latest.json', { ua: 'python-requests/2.32', lang: null, asn: 16509 }), json()), [['mode', 'api']]);
+});
+
+test("Meta's web indexer is a crawler", () => {
+  const META = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 (compatible; meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler))';
+  assert.equal(clientClass(META), 'bot');
+  assert.ok(isBot(META));
+});
+
 test('prefetches, HEAD requests, errors and non-HTML responses are not page views', () => {
   assert.deepEqual(observe(req('/', { headers: { 'sec-purpose': 'prefetch' } }), html()), []);
   assert.deepEqual(observe(req('/', { method: 'HEAD' }), html()), []);
@@ -185,6 +208,18 @@ test('record: does nothing without a binding or pairs, and never throws', async 
   let called = false;
   await record({ prepare: () => ({ bind: () => ({}) }), batch: async () => { called = true; } }, '2026-10-17', []);
   assert.equal(called, false);
+});
+
+test('record: a refused write leaves one warning line with the error only, never the counts or the request', async () => {
+  const seen = [], warn = console.warn;
+  console.warn = (...a) => seen.push(a.join(' '));
+  try {
+    await record({ prepare: () => ({ bind: () => ({}) }), batch: async () => { throw new Error('D1_ERROR: D1 DB is overloaded.'); } },
+      '2026-12-24', [['species', '6W3C4'], ['country', 'SG']]);
+  } finally { console.warn = warn; }
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /^metrics: D1 write failed: D1_ERROR: D1 DB is overloaded\.$/);
+  assert.ok(!/6W3C4|SG/.test(seen[0]));
 });
 
 test('middleware: response passes through; nothing is scheduled without the binding', async () => {
